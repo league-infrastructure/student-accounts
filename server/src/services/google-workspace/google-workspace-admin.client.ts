@@ -15,6 +15,10 @@
  *  - WorkspaceUser               — element type for listUsersInOU
  *  - resolveCredentialsFileEnvVar — helper that resolves the credentials file
  *    env var, reading GOOGLE_CRED_FILE.
+ *  - resolveWorkspaceCredentialsFromEnv / buildWorkspaceAdminClientFromEnv —
+ *    the ONE place that knows the three credential sources (file, inline JSON,
+ *    discrete CLIENT_EMAIL + PRIVATE_KEY). Used by the service registry and by
+ *    passport.config so sign-in and provisioning can never disagree.
  *
  * Design decisions:
  *  - Extends in place (Architecture Decision 1): credential loading, auth
@@ -122,6 +126,73 @@ export function resolveStudentOuRoot(): string {
  */
 export function resolveCredentialsFileEnvVar(): string {
   return process.env.GOOGLE_CRED_FILE ?? '';
+}
+
+// ---------------------------------------------------------------------------
+// Environment credential resolution (shared by the service registry and the
+// Passport sign-in wiring — both MUST see the same three sources)
+// ---------------------------------------------------------------------------
+
+/**
+ * The service-account credential inputs resolved from process.env.
+ *
+ * Resolution order (first non-empty wins inside the client):
+ *   1. GOOGLE_CRED_FILE — file path (local dev)
+ *   2. GOOGLE_SERVICE_ACCOUNT_JSON — full JSON string
+ *   3. GOOGLE_SERVICE_ACCOUNT_CLIENT_EMAIL + GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY
+ *      — discrete fields assembled into minimal JSON (production secrets)
+ *
+ * `source` names the source that will be used, or 'none' when no credentials
+ * are configured; `inlineJson` is what to pass as the client's
+ * serviceAccountJson argument (source 2 verbatim, or source 3 assembled).
+ */
+export interface ResolvedWorkspaceCredentials {
+  credFile: string;
+  inlineJson: string;
+  delegatedUser: string;
+  source: 'file' | 'inline' | 'fields' | 'none';
+}
+
+/**
+ * Read the Google Workspace service-account credentials from process.env.
+ *
+ * Env vars store the PEM key with literal `\n` sequences; they are converted
+ * to real newlines here so OpenSSL can parse the key (google-auth-library no
+ * longer does this normalisation itself as of its 2025 rewrite).
+ */
+export function resolveWorkspaceCredentialsFromEnv(): ResolvedWorkspaceCredentials {
+  const credFile = resolveCredentialsFileEnvVar();
+  const explicitJson = process.env.GOOGLE_SERVICE_ACCOUNT_JSON ?? '';
+  const saClientEmail = process.env.GOOGLE_SERVICE_ACCOUNT_CLIENT_EMAIL ?? '';
+  const saPrivateKey = (process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY ?? '').replace(/\\n/g, '\n');
+  const jsonFromFields =
+    saClientEmail && saPrivateKey
+      ? JSON.stringify({ client_email: saClientEmail, private_key: saPrivateKey })
+      : '';
+  const inlineJson = explicitJson || jsonFromFields;
+  const source: ResolvedWorkspaceCredentials['source'] = credFile
+    ? 'file'
+    : explicitJson
+      ? 'inline'
+      : jsonFromFields
+        ? 'fields'
+        : 'none';
+  return {
+    credFile,
+    inlineJson,
+    delegatedUser: process.env.GOOGLE_ADMIN_DELEGATED_USER_EMAIL ?? '',
+    source,
+  };
+}
+
+/**
+ * Build a GoogleWorkspaceAdminClientImpl from process.env using
+ * resolveWorkspaceCredentialsFromEnv(). Never throws: missing credentials are
+ * reported on the first method call (fail-secure RD-001).
+ */
+export function buildWorkspaceAdminClientFromEnv(): GoogleWorkspaceAdminClientImpl {
+  const creds = resolveWorkspaceCredentialsFromEnv();
+  return new GoogleWorkspaceAdminClientImpl(creds.inlineJson, creds.delegatedUser, creds.credFile);
 }
 
 // ---------------------------------------------------------------------------

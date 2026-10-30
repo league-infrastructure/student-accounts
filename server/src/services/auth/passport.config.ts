@@ -24,8 +24,8 @@ import { signInHandler } from './sign-in.handler.js';
 import { linkHandler } from './link.handler.js';
 import type { User } from '../../generated/prisma/client.js';
 import {
-  GoogleWorkspaceAdminClientImpl,
-  resolveCredentialsFileEnvVar,
+  buildWorkspaceAdminClientFromEnv,
+  resolveWorkspaceCredentialsFromEnv,
   type GoogleWorkspaceAdminClient,
 } from '../google-workspace/google-workspace-admin.client.js';
 import { createLogger } from '../logger.js';
@@ -37,38 +37,42 @@ const logger = createLogger('passport.config');
 // ---------------------------------------------------------------------------
 
 /**
- * Build a GoogleWorkspaceAdminClientImpl if both required env vars are present.
+ * Build the GoogleWorkspaceAdminClient used for @jointheleague.org OU lookups.
  *
- * Returns a client regardless of whether both vars are present so that the
- * missing-credential path is detected on the first real lookup rather than
- * at startup. The GoogleWorkspaceAdminClientImpl constructor handles missing
- * values gracefully — it only throws at method call time (fail-secure RD-001).
+ * Delegates to buildWorkspaceAdminClientFromEnv() so the sign-in path sees
+ * exactly the same credential sources as the service registry: GOOGLE_CRED_FILE,
+ * GOOGLE_SERVICE_ACCOUNT_JSON, or the discrete GOOGLE_SERVICE_ACCOUNT_CLIENT_EMAIL
+ * + GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY pair that production ships. (Before
+ * 2026-10-30 this function only read the first two, so every staff Google
+ * sign-in in prod failed with MISSING_CREDENTIALS.)
+ *
+ * Always returns a client: missing credentials are detected on the first real
+ * lookup rather than at startup (fail-secure RD-001).
  */
-function buildAdminDirectoryClient(): GoogleWorkspaceAdminClient {
-  const serviceAccountJson = process.env.GOOGLE_SERVICE_ACCOUNT_JSON ?? '';
-  // Read GOOGLE_CRED_FILE as the canonical credentials file path.
-  const serviceAccountFile = resolveCredentialsFileEnvVar();
-  const delegatedUser = process.env.GOOGLE_ADMIN_DELEGATED_USER_EMAIL ?? '';
+export function buildAdminDirectoryClient(): GoogleWorkspaceAdminClient {
+  const creds = resolveWorkspaceCredentialsFromEnv();
 
   console.log(
     '[passport.config] Google Admin Directory credential resolution:',
     JSON.stringify({
       GOOGLE_CRED_FILE: process.env.GOOGLE_CRED_FILE ?? null,
-      GOOGLE_SERVICE_ACCOUNT_JSON_set: !!serviceAccountJson,
-      GOOGLE_SERVICE_ACCOUNT_JSON_length: serviceAccountJson.length,
-      GOOGLE_ADMIN_DELEGATED_USER_EMAIL: delegatedUser || null,
-      pathChosen: serviceAccountFile ? 'file' : serviceAccountJson ? 'inline' : 'none',
+      GOOGLE_SERVICE_ACCOUNT_JSON_set: !!process.env.GOOGLE_SERVICE_ACCOUNT_JSON,
+      GOOGLE_SERVICE_ACCOUNT_CLIENT_EMAIL: process.env.GOOGLE_SERVICE_ACCOUNT_CLIENT_EMAIL || null,
+      GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY_set: !!process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY,
+      GOOGLE_ADMIN_DELEGATED_USER_EMAIL: creds.delegatedUser || null,
+      pathChosen: creds.source,
     }),
   );
 
-  if (!serviceAccountJson && !serviceAccountFile) {
+  if (creds.source === 'none') {
     console.warn(
       '[passport.config] Google Admin Directory client: ' +
-        'Neither GOOGLE_SERVICE_ACCOUNT_JSON nor GOOGLE_CRED_FILE is set. ' +
+        'none of GOOGLE_CRED_FILE, GOOGLE_SERVICE_ACCOUNT_JSON, or ' +
+        'GOOGLE_SERVICE_ACCOUNT_CLIENT_EMAIL + GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY is set. ' +
         '@jointheleague.org sign-ins will be rejected (fail-secure RD-001).',
     );
   }
-  if (!delegatedUser) {
+  if (!creds.delegatedUser) {
     console.warn(
       '[passport.config] Google Admin Directory client: ' +
         'GOOGLE_ADMIN_DELEGATED_USER_EMAIL is missing. ' +
@@ -76,7 +80,7 @@ function buildAdminDirectoryClient(): GoogleWorkspaceAdminClient {
     );
   }
 
-  return new GoogleWorkspaceAdminClientImpl(serviceAccountJson, delegatedUser, serviceAccountFile);
+  return buildWorkspaceAdminClientFromEnv();
 }
 
 // ---------------------------------------------------------------------------

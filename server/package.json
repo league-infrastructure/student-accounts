@@ -13,7 +13,8 @@
     "prisma:deploy": "prisma migrate deploy",
     "prisma:studio": "prisma studio",
     "prisma:seed": "tsx prisma/seed.ts",
-    "import:laptop-roster": "tsx src/scripts/import-laptop-roster.ts"
+    "import:laptop-roster": "tsx src/scripts/import-laptop-roster.ts",
+    "check:staff-ou": "tsx src/scripts/check-staff-ou.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
