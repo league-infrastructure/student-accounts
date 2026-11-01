@@ -55,8 +55,11 @@ check (`start_period: 30s`). Plan for about a minute without service.
   `DATABASE_URL=file:/app/data/app.db` and `APP_VERSION=<IMAGE_TAG>`, so the
   `DATABASE_URL=file:../data/dev.db` line in `config/prod/public.env` is only
   for running the prod config locally. Caddy (caddy-docker-proxy on the host)
-  routes `student-accounts.jtlapp.net` to port 5201 from the
-  `deploy.labels` in the stack file.
+  routes `accounts.jointheleague.org` to port 5201 from the
+  `deploy.labels` in the stack file. The old name
+  `student-accounts.jtlapp.net` 301-redirects to the new one, except
+  `/api/*` and `/proxy/*`, which stay proxied so existing Claude Code and
+  laptop fleet configurations keep working.
 - **Database**: SQLite on the `app-data` volume, replica pinned to a manager
   node. The daily/weekly backup jobs upload copies to the Spaces bucket
   `DO_SPACES_BUCKET` (`league-student-storage`). Postgres is not used; see

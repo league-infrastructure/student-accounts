@@ -1,11 +1,11 @@
-# docker-stack.yaml — Swarm stack for prod (accounts.jointheleague.org; also student-accounts.jtlapp.net).
+# docker-stack.yaml — Swarm stack for prod (accounts.jointheleague.org; student-accounts.jtlapp.net redirects to it).
 # Deploy via: docker stack deploy -c docker-stack.yaml --with-registry-auth student-accounts
 # scripts/up.sh prod (npm run deploy:prod) handles this for you: it renders the
 # dotconfig env (config/prod/{public,secrets}.env) into this file and runs the
 # stack deploy. Runbook: docs/deploy.md.
 #
 # Caddy: an external caddy-docker-proxy on the host watches the Swarm API and
-# routes student-accounts.jtlapp.net → this service. Service-level Caddy labels MUST
+# routes accounts.jointheleague.org → this service. Service-level Caddy labels MUST
 # go under deploy.labels in Swarm — service `labels:` are container labels and
 # are ignored by caddy-docker-proxy.
 
@@ -45,10 +45,15 @@ services:
       labels:
         caddy: accounts.jointheleague.org
         caddy.reverse_proxy: "{{upstreams 5201}}"
-        # The old name keeps answering (same app, same session cookie host
-        # rules apply per hostname). Turn it into a redirect once the OAuth
-        # apps at Google/GitHub/Pike13 list the new callback URLs.
+        # The old name redirects browsers to the new name (301, path kept).
+        # /api/* and /proxy/* stay proxied on the old name so Claude Code
+        # setups and laptop fleet calls that still use
+        # student-accounts.jtlapp.net keep working: a 301 on a POST would
+        # break them. Caddy orders `redir` before `reverse_proxy`, so the
+        # @web matcher is what keeps API traffic out of the redirect.
         caddy_1: student-accounts.jtlapp.net
+        caddy_1.@web.not.path: "/api/* /proxy/*"
+        caddy_1.redir: "@web https://accounts.jointheleague.org{uri} permanent"
         caddy_1.reverse_proxy: "{{upstreams 5201}}"
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5201/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
