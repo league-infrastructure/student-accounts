@@ -1,0 +1,10 @@
+[
+  {
+    "client_id": "hero-minecraft",
+    "name": "AI Minecraft Hero Code",
+    "allowed_scopes": [
+      "profile"
+    ],
+    "secret_sha256": "7e6e7fe5c6dbd75457853ef3053a748a052e3abac5e2b5166c747bc73a3cbbe1"
+  }
+]

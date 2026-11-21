@@ -2,6 +2,7 @@ import './env.js';
 import app from './app.js';
 import { initPrisma, prisma } from './services/prisma.js';
 import { initConfigCache } from './services/config.js';
+import { syncOAuthClients } from './services/oauth/oauth-client-list.js';
 import { ServiceRegistry } from './services/service.registry.js';
 import {
   createWorkspaceDeleteJobHandler,
@@ -66,6 +67,14 @@ initPrisma().then(() => initConfigCache()).then(async () => {
     }
   } catch (err) {
     console.error('LLM proxy reconcile failed (non-fatal):', err);
+  }
+
+  // Upsert checked-in OAuth clients (config/oauth-clients.json). Non-fatal.
+  try {
+    const r = await syncOAuthClients(prisma);
+    console.log(`OAuth clients synced: ${r.created} created, ${r.updated} updated`);
+  } catch (err) {
+    console.error('OAuth client sync failed (non-fatal):', err);
   }
 
   app.listen(port, '0.0.0.0', () => {

@@ -45,7 +45,7 @@ read-only access without user context).
    │                         │←──────────────────────│
    │                         │  GET /oauth/userinfo  │
    │                         │──────────────────────→│
-   │                         │  { sub, email, name, role }
+   │                         │  { sub, email, name, role, username, ... }
    │                         │←──────────────────────│
 ```
 
@@ -69,6 +69,38 @@ Client registration is done through the admin UI by an administrator.
 4. Click **Save**. The page shows the **client secret exactly once**. Copy it now — the app stores only a hash and will never show the plaintext again.
 
 You receive a `client_id` (numeric string, shown on the list page) and the one-time `client_secret`.
+
+`redirect_uris` may be left **empty**: League-domain and loopback redirect
+URIs are accepted for every client (see §8).
+
+### 2a. Clients from the checked-in list (recommended for League apps)
+
+Clients can also be declared in `config/oauth-clients.json`, a JSON array of
+
+```json
+{ "client_id": "hero-minecraft", "name": "AI Minecraft Hero Code",
+  "allowed_scopes": ["profile"], "secret_sha256": "<hex sha256 of the secret>" }
+```
+
+On every server startup these entries are **upserted** into the database
+(matched on `client_id`; the secret hash, name and scopes are overwritten,
+`disabled_at` is cleared). Run it by hand with `npm run oauth:sync`. Seeded
+clients are system-owned (`created_by = NULL`) and have no registered redirect
+URIs. Only the SHA-256 hash is committed — never the plaintext.
+
+Create a new entry and a secret to give out:
+
+```bash
+npm run oauth:new-client -- my-app "My App Name" ["profile users:read"]
+```
+
+The secret is printed **once**; the hash is appended to the list file. Commit
+the file and deploy. Rotating a secret = remove the entry, re-run the command,
+and redeploy.
+
+Any active student can sign in through a seeded client. The per-user
+`allows_oauth_client` flag only controls who may *register* clients in the
+admin UI; it is not checked during authorize/token/userinfo.
 
 ---
 
@@ -159,7 +191,11 @@ Response:
   "sub": "42",
   "email": "alice@example.com",
   "name": "Alice Smith",
-  "role": "USER"
+  "role": "student",
+  "username": "alice",
+  "preferred_username": "alice",
+  "cohort": "Spring 2026",
+  "groups": ["Minecraft Club"]
 }
 ```
 
@@ -168,7 +204,11 @@ Response:
 | `sub` | Stable subject identifier (string form of the user's numeric ID) |
 | `email` | Primary email address |
 | `name` | Display name |
-| `role` | Application role: `USER`, `staff`, or `ADMIN` |
+| `role` | Application role: `student`, `staff`, or `admin` |
+| `username` | Login username (`null` if the account has none) |
+| `preferred_username` | Same as `username` (OIDC-standard name) |
+| `cohort` | Cohort name, or `null` |
+| `groups` | Array of group names (sorted; possibly empty) |
 
 Required scope: `profile`.
 
@@ -209,7 +249,7 @@ re-authorize.
 
 | Scope | What it grants |
 |-------|---------------|
-| `profile` | Call `GET /oauth/userinfo` to read `sub`, `email`, `name`, `role` |
+| `profile` | Call `GET /oauth/userinfo` to read `sub`, `email`, `name`, `role`, `username`, `preferred_username`, `cohort`, `groups` |
 | `users:read` | Call `GET /v1/users` and `GET /v1/users/:id` to read the user directory |
 
 Request only the scopes your application actually needs. Users see each
@@ -229,23 +269,38 @@ requested scope on the consent screen.
 
 ## 8. Redirect-URI Matching Rule
 
-Redirect URIs are validated against the list registered for your client.
+A `redirect_uri` is accepted if **any** of these rules matches. Rules A and B
+apply to every client, so apps do not have to register URLs.
 
-**Default rule:** Exact string match.
+**A. League domains.** Scheme `https` and the URL-*parsed* hostname equals, or
+is a subdomain of, a trusted domain. Default trusted domains:
+`jointheleague.org`, `jtlapp.net`, `jtlapp.org`. Override with the env var
+`OAUTH_TRUSTED_REDIRECT_DOMAINS` (comma-separated). Any path, port or query is
+allowed. Matching is on the parsed hostname (`host == d || host.endsWith("." + d)`),
+never substring: `https://jointheleague.org.evil.com/cb`,
+`https://evil-jtlapp.net/cb` and `https://jointheleague.org@evil.com/cb` are
+rejected, as are `http://` URLs, userinfo (`user:pw@`) and fragments.
 
-**Localhost exception:** For loopback addresses (`localhost`, `127.0.0.1`,
-`[::1]`), the port number is ignored. This lets you test on any local port
-without registering each one individually.
+**B. Loopback (local dev, e.g. Docker).** `http` or `https` with host
+`localhost`, `127.0.0.1` or `[::1]`, any port, any path. This is safe because
+the authorization code is only ever delivered to the user's own machine, PKCE
+(S256) is mandatory, and the code is bound to the exact `redirect_uri`
+(RFC 8252 §8.3). Set `OAUTH_ALLOW_LOOPBACK_REDIRECTS=0` to disable.
 
-| Registered | Candidate | Result |
-|------------|-----------|--------|
-| `http://localhost:8080/cb` | `http://localhost:8080/cb` | Accepted (exact) |
-| `http://localhost:8080/cb` | `http://localhost:5555/cb` | Accepted (localhost any-port) |
-| `http://localhost:8080/cb` | `http://localhost:5555/different` | Rejected (path mismatch) |
-| `http://localhost:8080/cb` | `http://localhostfake.com/cb` | Rejected (not loopback) |
-| `http://127.0.0.1:8080/cb` | `http://localhost:9000/cb` | Accepted (cross-loopback + any-port) |
-| `https://myapp.example.com/cb` | `https://myapp.example.com/cb` | Accepted (exact) |
-| `https://myapp.example.com/cb` | `https://myapp.example.com:8443/cb` | Rejected (port differs on non-loopback) |
+**C. Registered URIs (per client, optional).** Exact string match, plus the
+loopback any-port exception for registered loopback entries.
+
+| Candidate | Result |
+|-----------|--------|
+| `https://mc.jointheleague.org/auth/callback` | Accepted (A) |
+| `https://jtlapp.net/cb` | Accepted (A) |
+| `http://localhost:3000/anything` | Accepted (B) |
+| `http://[::1]:8080/cb` | Accepted (B) |
+| `https://jointheleague.org.evil.com/cb` | Rejected |
+| `https://evil-jtlapp.net/cb` | Rejected |
+| `http://jointheleague.org/cb` | Rejected (not https) |
+| `http://localhostfake.com/cb` | Rejected |
+| `https://myapp.example.com/cb` | Accepted only if registered (C) |
 
 **Security note:** If `redirect_uri` does not match, the authorization
 endpoint renders an error directly — it does NOT redirect to the
@@ -411,6 +466,56 @@ echo "HTTP status: ${HTTP_STATUS} (expected: 400)"
 echo ""
 echo "=== All steps complete ==="
 ```
+
+---
+
+## 11. Integrating an app (cheat sheet)
+
+- Issuer / base URL: `https://<host>` (local demo: `http://localhost:5173`).
+  There is no OIDC discovery document; endpoints are fixed:
+  `GET /oauth/authorize`, `POST /oauth/token`, `GET /oauth/userinfo`.
+- Authorize URL params: `response_type=code`, `client_id`, `redirect_uri`
+  (League-domain https, or loopback for dev), `scope=profile`, `state`,
+  `code_challenge` (S256 of the verifier), `code_challenge_method=S256`.
+- Token endpoint auth: both **`client_secret_post`** (form fields
+  `client_id`/`client_secret`) and **HTTP Basic** are accepted. PKCE
+  `code_verifier` is required with the `authorization_code` grant, along with
+  the same `redirect_uri` used at authorize time.
+- Userinfo: `GET /oauth/userinfo` with `Authorization: Bearer <access_token>`
+  (scope `profile`) returns the JSON shown in §4.
+
+---
+
+## 12. Local demo
+
+Runs the production image locally with a SQLite database (no external
+services). The compose overlay maps host port **5173** to container port 5201.
+
+```bash
+# 1. Build and start (migrations run automatically; seeded clients are upserted)
+IMAGE_TAG=local docker compose -f docker-compose.yaml -f docker-compose.dev.yaml up --build -d
+
+# 2. Create a test student (username + password)
+docker compose -f docker-compose.yaml -f docker-compose.dev.yaml exec web \
+    node dist/scripts/create-student.js alice secret123 "Alice Demo"
+
+# 3. Check health
+curl http://localhost:5173/api/health
+```
+
+- **Issuer / base URL:** `http://localhost:5173` (authorize at
+  `http://localhost:5173/oauth/authorize`, token at
+  `http://localhost:5173/oauth/token`).
+- Log in at `http://localhost:5173/login` with `alice` / `secret123`; the same
+  credentials work on the OAuth login redirect.
+- A demo app on `http://localhost:<any port>/<any path>` can use any seeded
+  `client_id` (e.g. `hero-minecraft`) with its secret, with no redirect
+  registration, thanks to the loopback rule.
+- Without Docker (hot reload): `npm run dev`, then
+  `npm run dev:create-student -- alice secret123`. The Vite dev server is at
+  `http://localhost:5173` and proxies to Express on 5201.
+- Data lives in the `app-data` volume (`file:/app/data/app.db`);
+  `docker compose ... down -v` resets it.
 
 ---
 

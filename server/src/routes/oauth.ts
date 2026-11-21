@@ -177,7 +177,8 @@ oauthRouter.post('/token', async (req: Request, res: Response, next: NextFunctio
 // GET /oauth/userinfo — OIDC-shaped subset (Sprint 019 ticket 008)
 //
 // Protected by oauthBearer('profile'). Requires a user-context token
-// (user_id !== null). Returns { sub, email, name, role }.
+// (user_id !== null). Returns { sub, email, name, role, username,
+// preferred_username, cohort, groups }.
 // ---------------------------------------------------------------------------
 
 oauthRouter.get('/userinfo', oauthBearer('profile'), async (req: Request, res: Response, next: NextFunction) => {
@@ -192,7 +193,10 @@ oauthRouter.get('/userinfo', oauthBearer('profile'), async (req: Request, res: R
       });
     }
 
-    const user = await prisma.user.findUnique({ where: { id: oauth.user_id } });
+    const user = await prisma.user.findUnique({
+      where: { id: oauth.user_id },
+      include: { cohort: true, groups: { include: { group: true } } },
+    });
     if (!user) {
       return res.status(404).json({
         error: 'invalid_token',
@@ -217,6 +221,10 @@ oauthRouter.get('/userinfo', oauthBearer('profile'), async (req: Request, res: R
       email: user.primary_email,
       name: user.display_name,
       role: user.role,
+      username: user.username ?? null,
+      preferred_username: user.username ?? null,
+      cohort: user.cohort?.name ?? null,
+      groups: (user.groups ?? []).map((ug: any) => ug.group.name).sort(),
     });
   } catch (err) {
     next(err);

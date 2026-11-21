@@ -4,8 +4,17 @@
 #
 # This is NOT the developer hot-reload flow — that's still scripts/dev.sh.
 
+#
+# Local demo (SQLite, no external services needed):
+#   IMAGE_TAG=local docker compose -f docker-compose.yaml -f docker-compose.dev.yaml up --build -d
+#   docker compose -f docker-compose.yaml -f docker-compose.dev.yaml exec web \
+#       node dist/scripts/create-student.js alice secret123
+# See docs/oauth-provider.md ("Local demo").
+
 services:
   web:
+    build: .
+    image: "student-accounts:${IMAGE_TAG:-local}"
     ports:
       - "5173:5201"
     environment:

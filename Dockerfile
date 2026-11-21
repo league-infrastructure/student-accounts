@@ -60,6 +60,7 @@ COPY --from=builder --chown=app:app /build/server/prisma ./prisma
 COPY --from=builder --chown=app:app /build/server/prisma.config.ts ./prisma.config.ts
 COPY --from=builder --chown=app:app /build/server/public ./public
 COPY --from=builder --chown=app:app /build/server/package.json ./package.json
+COPY --chown=app:app config/oauth-clients.json ./config/oauth-clients.json
 COPY --chown=app:app docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
 

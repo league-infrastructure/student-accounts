@@ -4,6 +4,9 @@
   "private": true,
   "scripts": {
     "dev": "./scripts/dev.sh",
+    "oauth:new-client": "cd server && npx --no-install tsx src/scripts/oauth-new-client.ts",
+    "oauth:sync": "cd server && npx --no-install tsx src/scripts/oauth-sync.ts",
+    "dev:create-student": "cd server && npx --no-install tsx src/scripts/create-student.ts",
     "test:server": "cd server && npx vitest run",
     "test:client": "cd client && npx vitest run",
     "build:image": "./scripts/build.sh",

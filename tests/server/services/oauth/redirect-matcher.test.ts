@@ -5,8 +5,14 @@
  * RFC-critical security cases are marked with "[SECURITY]".
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { matchesRedirectUri } from '../../../../server/src/services/oauth/redirect-matcher.js';
+
+// These tests cover the per-client (registered) rules in isolation, so the
+// global "loopback for every client" rule is disabled here. The global rules
+// are covered in tests/server/oauth-redirect-matcher.test.ts.
+beforeAll(() => { process.env.OAUTH_ALLOW_LOOPBACK_REDIRECTS = '0'; });
+afterAll(() => { delete process.env.OAUTH_ALLOW_LOOPBACK_REDIRECTS; });
 
 // ---------------------------------------------------------------------------
 // Exact match
