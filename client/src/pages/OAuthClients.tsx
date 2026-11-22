@@ -6,6 +6,7 @@
  *
  * Lists registered OAuth client applications. Provides:
  *  - "New OAuth Client" button → form modal → creates client → secret modal.
+ *  - Per-row "Edit" button → edit modal → PATCH name/description/scopes/redirect URIs.
  *  - Per-row "Rotate" button → rotates secret → secret modal.
  *  - Per-row "Disable" button → confirms → soft-deletes client.
  *
@@ -56,6 +57,14 @@ interface OAuthClientRow {
   allowed_scopes: string[];
   created_at: string;
   disabled_at: string | null;
+}
+
+interface UpdateClientBody {
+  id: number;
+  name: string;
+  description: string | null;
+  redirect_uris: string[];
+  allowed_scopes: string[];
 }
 
 interface CreateClientBody {
@@ -152,6 +161,16 @@ export default function OAuthClients() {
   });
   const [formError, setFormError] = useState<string | null>(null);
 
+  // Edit modal state — non-null while editing a client.
+  const [editForm, setEditForm] = useState<{
+    id: number;
+    name: string;
+    description: string;
+    redirect_uris: string;
+    allowed_scopes: string[];
+  } | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+
   // Banner for error feedback outside modals.
   const [banner, setBanner] = useState<{ ok: boolean; msg: string } | null>(null);
 
@@ -182,6 +201,18 @@ export default function OAuthClients() {
       setSecretModal({ title: 'New Client Secret', secret: result.client_secret });
     },
     onError: (err) => setFormError(err.message),
+  });
+
+  const updateMutation = useMutation<OAuthClientRow, Error, UpdateClientBody>({
+    mutationFn: ({ id, ...body }) =>
+      apiFetch(`/api/oauth-clients/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    onSuccess: () => {
+      setEditForm(null);
+      setEditError(null);
+      queryClient.invalidateQueries({ queryKey: ['oauth-clients'] });
+      setBanner({ ok: true, msg: 'Client updated.' });
+    },
+    onError: (err) => setEditError(err.message),
   });
 
   const rotateMutation = useMutation<{ client_secret: string }, Error, number>({
@@ -219,6 +250,36 @@ export default function OAuthClients() {
       .filter(Boolean);
     const allowed_scopes = createForm.allowed_scopes;
     createMutation.mutate({ name, description: createForm.description || undefined, redirect_uris, allowed_scopes });
+  }
+
+  function handleEditOpen(client: OAuthClientRow) {
+    setEditError(null);
+    setEditForm({
+      id: client.id,
+      name: client.name,
+      description: client.description ?? '',
+      redirect_uris: client.redirect_uris.join('\n'),
+      allowed_scopes: [...client.allowed_scopes],
+    });
+  }
+
+  function handleEditSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editForm) return;
+    setEditError(null);
+    const name = editForm.name.trim();
+    if (!name) { setEditError('Name is required.'); return; }
+    const redirect_uris = editForm.redirect_uris
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    updateMutation.mutate({
+      id: editForm.id,
+      name,
+      description: editForm.description.trim() || null,
+      redirect_uris,
+      allowed_scopes: editForm.allowed_scopes,
+    });
   }
 
   function handleRotate(client: OAuthClientRow) {
@@ -316,6 +377,13 @@ export default function OAuthClients() {
                   {!client.disabled_at && (
                     <div style={{ display: 'flex', gap: 6 }}>
                       <button
+                        onClick={() => handleEditOpen(client)}
+                        style={actionButtonStyle}
+                        disabled={updateMutation.isPending}
+                      >
+                        Edit
+                      </button>
+                      <button
                         onClick={() => handleRotate(client)}
                         style={actionButtonStyle}
                         disabled={rotateMutation.isPending}
@@ -387,6 +455,61 @@ export default function OAuthClients() {
                 </button>
                 <button type="submit" style={primaryButtonStyle} disabled={createMutation.isPending}>
                   {createMutation.isPending ? 'Creating...' : 'Create Client'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit form modal */}
+      {editForm && (
+        <div style={overlayStyle}>
+          <div style={modalStyle}>
+            <h2 style={{ marginTop: 0, marginBottom: 16, fontSize: 18 }}>Edit OAuth Client</h2>
+            {editError && <div style={formErrorStyle}>{editError}</div>}
+            <form onSubmit={handleEditSubmit}>
+              <FieldLabel>Name *</FieldLabel>
+              <input
+                style={inputStyle}
+                value={editForm.name}
+                onChange={(e) => setEditForm({ ...editForm, name: e.currentTarget.value })}
+                disabled={updateMutation.isPending}
+              />
+              <FieldLabel>Description</FieldLabel>
+              <input
+                style={inputStyle}
+                value={editForm.description}
+                onChange={(e) => setEditForm({ ...editForm, description: e.currentTarget.value })}
+                placeholder="Optional description"
+                disabled={updateMutation.isPending}
+              />
+              <FieldLabel>Allowed Scopes</FieldLabel>
+              <ScopeCheckboxGroup
+                selected={editForm.allowed_scopes}
+                onChange={(scopes) => setEditForm({ ...editForm, allowed_scopes: scopes })}
+                disabled={updateMutation.isPending}
+                visibleScopes={allowedScopes}
+              />
+              <FieldLabel>Redirect URIs (one per line)</FieldLabel>
+              <textarea
+                style={{ ...inputStyle, height: 100, resize: 'vertical', fontFamily: 'monospace', fontSize: 12 }}
+                value={editForm.redirect_uris}
+                onChange={(e) => setEditForm({ ...editForm, redirect_uris: e.currentTarget.value })}
+                placeholder="https://example.com/callback"
+                disabled={updateMutation.isPending}
+              />
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => { setEditForm(null); setEditError(null); }}
+                  style={cancelButtonStyle}
+                  disabled={updateMutation.isPending}
+                >
+                  Cancel
+                </button>
+                <button type="submit" style={primaryButtonStyle} disabled={updateMutation.isPending}>
+                  {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>
