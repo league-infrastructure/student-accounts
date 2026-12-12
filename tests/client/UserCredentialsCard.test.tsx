@@ -1,15 +1,16 @@
 /**
  * Tests for UserCredentialsCard (sprint 002 "laptop accounts" T005).
  *
- * One-row card: [username] [password] [Generate] [Save] [Save and email credentials]
+ * One-row card: [username] [password] [Generate] [Save] [Email credentials]
  *
  * Covers:
  *  - Renders the username from the GET; password placeholder reflects hasPassword
  *  - Save PUTs only the changed fields; a 400 shows the server's message
  *  - A short password is refused client-side
  *  - Generate GETs a suggestion and fills the password field; nothing is saved until Save
- *  - Save and email: saves, then POSTs { to, password } to the default
- *    recipient; prompts when that address is .invalid; clears the field
+ *  - Email credentials never saves; it is disabled with unsaved changes;
+ *    after Save it POSTs { to, password } to the default recipient;
+ *    prompts when that address is .invalid; clears the field
  *  - defaultRecipient / isUndeliverable helpers
  */
 
@@ -216,48 +217,45 @@ describe('UserCredentialsCard — generate', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Save and email
+// Email credentials (separate from Save)
 // ---------------------------------------------------------------------------
 
-describe('UserCredentialsCard — save and email', () => {
-  it('after Generate, saves then emails { to, password } to the notification address and clears the field', async () => {
+describe('UserCredentialsCard — email credentials', () => {
+  it('is disabled while there are unsaved changes and never saves', async () => {
+    setFetch({ current: BASE }, () => jsonResponse(200, { sent: true }));
+    renderCard();
+    const { password } = await ready();
+
+    fireEvent.change(password, { target: { value: 'secret123' } });
+    expect(screen.getByRole('button', { name: 'Email credentials' })).toBeDisabled();
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('after Generate + Save, emails { to, password } to the notification address and clears the field', async () => {
     const state = { current: { ...BASE, notificationEmail: 'parent@example.com' } };
     setFetch(state, (call) =>
-      call.url.endsWith('/email')
-        ? jsonResponse(200, { sent: true })
-        : jsonResponse(200, { username: 'alice', password: 'tulip-river-stone' }),
+      call.url.endsWith('/email') ? jsonResponse(200, { sent: true }) : jsonResponse(200, { username: 'alice' }),
     );
     renderCard();
     const { password } = await ready();
 
     fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
     await waitFor(() => expect(password.value).toBe('tulip-river-stone'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toMatchObject({ method: 'PUT', body: { password: 'tulip-river-stone' } });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save and email credentials' }));
+    const email = screen.getByRole('button', { name: 'Email credentials' });
+    await waitFor(() => expect(email).toBeEnabled());
+    fireEvent.click(email);
 
     await waitFor(() => expect(writes()).toHaveLength(2));
-    expect(writes()[0]).toMatchObject({ method: 'PUT', body: { password: 'tulip-river-stone' } });
     expect(writes()[1]).toMatchObject({
       url: '/api/admin/users/7/credentials/email',
       method: 'POST',
       body: { to: 'parent@example.com', password: 'tulip-river-stone' },
     });
     await waitFor(() => expect(password.value).toBe(''));
-  });
-
-  it('saves a typed password first, then emails without prompting', async () => {
-    setFetch({ current: BASE }, (call) =>
-      call.url.endsWith('/email') ? jsonResponse(200, { sent: true }) : jsonResponse(200, { username: 'alice' }),
-    );
-    renderCard();
-    const { password } = await ready();
-
-    fireEvent.change(password, { target: { value: 'secret123' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save and email credentials' }));
-
-    await waitFor(() => expect(writes()).toHaveLength(2));
-    expect(writes()[0]).toMatchObject({ method: 'PUT', body: { password: 'secret123' } });
-    expect(writes()[1]).toMatchObject({ body: { to: 'alice@example.com', password: 'secret123' } });
   });
 
   it('prompts for an address when the default is .invalid, and omits the password when none is in the field', async () => {
@@ -269,7 +267,7 @@ describe('UserCredentialsCard — save and email', () => {
     renderCard();
     await ready();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save and email credentials' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Email credentials' }));
 
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(prompt).toHaveBeenCalled();

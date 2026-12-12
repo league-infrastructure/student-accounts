@@ -2,17 +2,18 @@
  * UserCredentialsCard — admin controls for a student's sign-in credentials
  * (sprint 002 "laptop accounts" T005, SUC-003).
  *
- * One row: [username] [password] [Generate] [Save] [Save and email credentials]
+ * One row: [username] [password] [Generate] [Save] [Email credentials]
  *
  *   - Save        → PUT /api/admin/users/:id/credentials { username?, password? }
  *                   (only the fields that changed; blank password = keep it)
  *   - Generate    → GET /api/admin/credentials/generate-password; the
  *                   suggestion goes in the password field. Nothing is stored
- *                   until Save (or Save and email).
- *   - Save and email → Save, then POST .../credentials/email to the
- *                   notification (else primary) address, prompting if neither
- *                   can receive mail; includes the password when one is in
- *                   the field.
+ *                   until Save.
+ *   - Email credentials → POST .../credentials/email to the notification
+ *                   (else primary) address, prompting if neither can receive
+ *                   mail. Never saves: it is disabled while there are unsaved
+ *                   changes. Includes the password when the field holds the
+ *                   one just saved.
  *
  * Plaintext invariant: the password exists only in this component's state
  * (the field) and is cleared once emailed or when the card unmounts. It is
@@ -177,8 +178,8 @@ export default function UserCredentialsCard({ userId }: Props) {
     setPasswordInput(result.password);
   }
 
-  async function onSaveAndEmail() {
-    if (!(await save())) return;
+  async function onEmail() {
+    if (usernameChanged || passwordChanged) return;
     let to = defaultRecipient(state);
     if (!to) {
       to = (window.prompt('Email credentials to which address?') ?? '').trim();
@@ -189,7 +190,7 @@ export default function UserCredentialsCard({ userId }: Props) {
       return;
     }
     const body: { to: string; password?: string } = { to };
-    if (passwordInput) body.password = passwordInput;
+    if (passwordInput && passwordInput === savedPlaintext) body.password = passwordInput;
     const result = await run(() => postEmail(userId, body));
     if (!result) return;
     if (result.sent) {
@@ -257,11 +258,12 @@ export default function UserCredentialsCard({ userId }: Props) {
         </button>
         <button
           type="button"
-          onClick={onSaveAndEmail}
-          disabled={busy || loading}
-          style={buttonStyle('primary', busy || loading)}
+          onClick={onEmail}
+          disabled={busy || loading || usernameChanged || passwordChanged}
+          title={usernameChanged || passwordChanged ? 'Save your changes first' : undefined}
+          style={buttonStyle('neutral', busy || loading || usernameChanged || passwordChanged)}
         >
-          Save and email credentials
+          Email credentials
         </button>
       </div>
     </section>
