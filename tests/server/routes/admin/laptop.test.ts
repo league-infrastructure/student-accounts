@@ -230,7 +230,7 @@ describe('PATCH /api/admin/users/:id/permissions — retired allows_laptop_accou
   });
 });
 
-describe('DELETE /api/admin/users/:id — soft delete locks the roster entry', () => {
+describe('DELETE /api/admin/users/:id — delete locks the roster entry', () => {
   it('writes ! and keeps created', async () => {
     const user = await makeLaptopUser('alice');
     roster.seed(entry('alice'));
@@ -239,7 +239,8 @@ describe('DELETE /api/admin/users/:id — soft delete locks the roster entry', (
     const res = await agent.delete(`/api/admin/users/${user.id}`);
 
     expect(res.status).toBe(200);
-    expect((await reload(user.id)).is_active).toBe(false);
+    // The user is gone; the roster has no delete, so the entry stays locked.
+    expect(await (prisma as any).user.findUnique({ where: { id: user.id } })).toBeNull();
     expect(roster.entries.get('alice')!.password_hash).toBe('!');
     expect(roster.entries.get('alice')!.created).toBe('20260825T170542Z');
   });

@@ -73,6 +73,8 @@ interface AdminUser {
   createdVia?: string;
   /** True when the user can log in on a League laptop right now. */
   laptopLogin?: boolean;
+  /** False for deactivated/denied accounts (shown as Inactive). */
+  isActive?: boolean;
   llmProxyEnabled: boolean;
   oauthClientCount: number;
 }
@@ -779,9 +781,9 @@ export default function AdminUsersPanel() {
   }
 
   async function handleRowDelete(user: AdminUser) {
-    if (!window.confirm(`Delete user "${prettifyName(user)}"?`)) return;
+    if (!window.confirm(`Permanently delete user "${prettifyName(user)}"? This cannot be undone.`)) return;
     try {
-      const res = await fetch(`/api/users/${user.id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/admin/users/${user.id}`, { method: 'DELETE' });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error((body as { error?: string }).error || `HTTP ${res.status}`);
@@ -798,16 +800,25 @@ export default function AdminUsersPanel() {
   }
 
   async function handleBulkDelete() {
-    if (!window.confirm(`Delete ${selected.size} user(s)?`)) return;
+    if (!window.confirm(`Permanently delete ${selected.size} user(s)? This cannot be undone.`)) return;
     setBulkDeleting(true);
     setBulkError('');
     const ids = [...selected];
     const results = await Promise.allSettled(
-      ids.map((id) => fetch(`/api/admin/users/${id}`, { method: 'DELETE' })),
+      ids.map(async (id) => {
+        const res = await fetch(`/api/admin/users/${id}`, { method: 'DELETE' });
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error((body as { error?: string }).error || `HTTP ${res.status}`);
+        }
+      }),
     );
-    const failures = results.filter((r) => r.status === 'rejected');
+    const failures = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
     if (failures.length > 0) {
-      setBulkError(`${failures.length} deletion(s) failed.`);
+      const reasons = [...new Set(failures.map((f) => f.reason?.message).filter(Boolean))];
+      setBulkError(
+        `${failures.length} deletion(s) failed${reasons.length ? `: ${reasons.join('; ')}` : '.'}`,
+      );
     }
     await refetchUsers();
     setSelected(new Set());
@@ -1118,6 +1129,22 @@ export default function AdminUsersPanel() {
                   <Link to={`/users/${user.id}`} style={nameLinkStyle}>
                     {prettifyName(user)}
                   </Link>
+                  {user.isActive === false && (
+                    <span
+                      title="Account is deactivated: cannot sign in"
+                      style={{
+                        marginLeft: 6,
+                        padding: '1px 6px',
+                        borderRadius: 4,
+                        fontSize: 11,
+                        fontWeight: 600,
+                        background: '#e5e7eb',
+                        color: '#4b5563',
+                      }}
+                    >
+                      Inactive
+                    </span>
+                  )}
                 </td>
                 <td style={tdStyle}>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>

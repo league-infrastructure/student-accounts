@@ -4,15 +4,23 @@
  * Covers:
  *  - 403 when the actor attempts to delete their own account
  *  - 404 when the target user does not exist
- *  - 200 + is_active=false + AuditEvent on success
- *  - deleted user absent from GET /api/admin/users
+ *  - 200 + User row gone + AuditEvent on success (hard delete)
+ *  - username and email free to reuse after delete
+ *  - 409 while a live external account exists
+ *  - deleted user absent from GET /api/admin/users; inactive users listed
  *  - 401 when unauthenticated
  *  - 403 when authenticated as non-admin
  */
 
 import request from 'supertest';
 import { prisma } from '../../../../server/src/services/prisma.js';
-import { makeUser, makeGroup, makeMembership } from '../../helpers/factories.js';
+import {
+  makeUser,
+  makeGroup,
+  makeMembership,
+  makeLogin,
+  makeExternalAccount,
+} from '../../helpers/factories.js';
 
 process.env.NODE_ENV = 'test';
 
@@ -111,7 +119,7 @@ describe('DELETE /api/admin/users/:id — user not found (404)', () => {
 // ---------------------------------------------------------------------------
 
 describe('DELETE /api/admin/users/:id — success (200)', () => {
-  it('soft-deletes user, records AuditEvent, returns { success: true }', async () => {
+  it('hard-deletes user, records AuditEvent, returns { success: true }', async () => {
     const admin = await makeUser({ primary_email: 'admin-del@example.com', role: 'admin' });
     const target = await makeUser({ primary_email: 'target-del@example.com', role: 'student' });
     const agent = await loginAs('admin-del@example.com', 'admin');
@@ -121,17 +129,46 @@ describe('DELETE /api/admin/users/:id — success (200)', () => {
     expect(res.body).toMatchObject({ success: true });
     expect(typeof res.body.removedMemberships).toBe('number');
 
-    // User must be soft-deleted (is_active=false) — not hard-deleted
+    // User row must be gone.
     const dbUser = await (prisma as any).user.findUnique({ where: { id: target.id } });
-    expect(dbUser).not.toBeNull();
-    expect(dbUser.is_active).toBe(false);
+    expect(dbUser).toBeNull();
 
-    // AuditEvent must exist
+    // AuditEvent must exist, identifying the deleted user by entity id.
     const audit = await (prisma as any).auditEvent.findFirst({
-      where: { action: 'delete_user', target_user_id: target.id },
+      where: { action: 'delete_user', target_entity_id: String(target.id) },
     });
     expect(audit).not.toBeNull();
     expect(audit.actor_user_id).toBe(admin.id);
+    expect(audit.details.email).toBe('target-del@example.com');
+  });
+
+  it('frees the username and email for reuse, removing logins', async () => {
+    await makeUser({ primary_email: 'admin-reuse@example.com', role: 'admin' });
+    const target = await makeUser({ primary_email: 'reuse@example.com', role: 'student' });
+    await (prisma as any).user.update({ where: { id: target.id }, data: { username: 'bobson' } });
+    await makeLogin(target);
+    await makeExternalAccount(target, { type: 'workspace', status: 'removed' });
+
+    const agent = await loginAs('admin-reuse@example.com', 'admin');
+    const res = await agent.delete(`/api/admin/users/${target.id}`);
+    expect(res.status).toBe(200);
+
+    expect(await (prisma as any).login.count({ where: { user_id: target.id } })).toBe(0);
+    expect(await (prisma as any).externalAccount.count({ where: { user_id: target.id } })).toBe(0);
+
+    const again = await makeUser({ primary_email: 'reuse@example.com', role: 'student' });
+    await (prisma as any).user.update({ where: { id: again.id }, data: { username: 'bobson' } });
+  });
+
+  it('works on an already-inactive user', async () => {
+    await makeUser({ primary_email: 'admin-inact@example.com', role: 'admin' });
+    const target = await makeUser({ primary_email: 'inact@example.com', role: 'student' });
+    await (prisma as any).user.update({ where: { id: target.id }, data: { is_active: false } });
+
+    const agent = await loginAs('admin-inact@example.com', 'admin');
+    const res = await agent.delete(`/api/admin/users/${target.id}`);
+    expect(res.status).toBe(200);
+    expect(await (prisma as any).user.findUnique({ where: { id: target.id } })).toBeNull();
   });
 
   it('removes the user from every Group they belonged to', async () => {
@@ -167,5 +204,38 @@ describe('DELETE /api/admin/users/:id — success (200)', () => {
     expect(listRes.status).toBe(200);
     const ids = listRes.body.map((u: any) => u.id);
     expect(ids).not.toContain(target.id);
+  });
+
+  it('inactive (not deleted) users still appear in GET /api/admin/users, flagged', async () => {
+    await makeUser({ primary_email: 'admin-flag@example.com', role: 'admin' });
+    const target = await makeUser({ primary_email: 'flag@example.com', role: 'student' });
+    await (prisma as any).user.update({ where: { id: target.id }, data: { is_active: false } });
+    const agent = await loginAs('admin-flag@example.com', 'admin');
+
+    const listRes = await agent.get('/api/admin/users');
+    const row = listRes.body.find((u: any) => u.id === target.id);
+    expect(row).toBeDefined();
+    expect(row.isActive).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 409 — live external account
+// ---------------------------------------------------------------------------
+
+describe('DELETE /api/admin/users/:id — live external account (409)', () => {
+  it('refuses while a workspace account is active, leaving the user intact', async () => {
+    await makeUser({ primary_email: 'admin-ext@example.com', role: 'admin' });
+    const target = await makeUser({ primary_email: 'ext@example.com', role: 'student' });
+    await makeExternalAccount(target, { type: 'workspace', status: 'active' });
+
+    const agent = await loginAs('admin-ext@example.com', 'admin');
+    const res = await agent.delete(`/api/admin/users/${target.id}`);
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/deprovision/i);
+
+    const dbUser = await (prisma as any).user.findUnique({ where: { id: target.id } });
+    expect(dbUser).not.toBeNull();
+    expect(dbUser.is_active).toBe(true);
   });
 });

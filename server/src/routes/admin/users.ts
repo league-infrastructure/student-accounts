@@ -92,8 +92,9 @@ adminUsersRouter.get('/users/:id/pike13', async (req, res, next) => {
 adminUsersRouter.get('/users', async (req, res, next) => {
   try {
     const now = new Date();
+    // Inactive (deactivated/denied) users are listed too, flagged by
+    // isActive; deleted users no longer exist.
     const users = await prisma.user.findMany({
-      where: { is_active: true },
       orderBy: { created_at: 'desc' },
       include: {
         logins: { select: { provider: true, provider_username: true, provider_email: true } },
@@ -197,7 +198,17 @@ function normalizeRoleInput(role: string): 'admin' | 'staff' | 'student' {
   return 'student';
 }
 
-// DELETE /admin/users/:id - soft-delete a user (is_active=false) and emit audit event
+// DELETE /admin/users/:id - permanently delete a user.
+//
+// Delete means gone: the User row and everything hanging off it (logins,
+// group memberships, tokens, consents, ...) is removed, so the username and
+// email are free to reuse. Deactivation (is_active=false) is a separate
+// state; inactive users stay in the admin list.
+//
+// Refuses (409) while the user still has a live external account
+// (pending/active/suspended Workspace, Claude, ...): those must be
+// deprovisioned first so no real account is orphaned. Rows already in
+// 'removed' status are deleted with the user.
 adminUsersRouter.delete('/users/:id', async (req, res, next) => {
   try {
     const id = parseInt(req.params.id, 10);
@@ -206,25 +217,51 @@ adminUsersRouter.delete('/users/:id', async (req, res, next) => {
     const actorId = (req.session as any).userId as number;
     if (id === actorId) return res.status(403).json({ error: 'Cannot delete own account' });
 
-    const user = await prisma.user.findUnique({ where: { id } });
+    const user = await prisma.user.findUnique({
+      where: { id },
+      include: { external_accounts: { select: { type: true, status: true } } },
+    });
     if (!user) return res.status(404).json({ error: 'User not found' });
+
+    const live = user.external_accounts.filter((a: any) => a.status !== 'removed');
+    if (live.length > 0) {
+      const types = [...new Set(live.map((a: any) => a.type))].join(', ');
+      return res.status(409).json({
+        error: `Cannot delete user: deprovision their external account(s) first (${types})`,
+      });
+    }
+
+    // Lock the user's laptop roster entry before the row disappears: the
+    // roster has no delete, and reconcile needs the User row to find it.
+    // Never throws.
+    if (user.is_active) {
+      await prisma.user.update({ where: { id }, data: { is_active: false } });
+    }
+    await req.services.laptopAccounts.reconcile(id, actorId);
 
     let removedMemberships = 0;
     await prisma.$transaction(async (tx: any) => {
-      // Drop the user from every Group they belong to. Soft-deleted users
-      // shouldn't count toward member rosters or receive any group-driven
-      // permissions/provisioning. (UserGroup.user_id is onDelete: Cascade,
-      // but soft-delete leaves the User row in place — we do this explicitly.)
-      const removed = await tx.userGroup.deleteMany({ where: { user_id: id } });
-      removedMemberships = removed.count;
-
-      await tx.user.update({ where: { id }, data: { is_active: false } });
+      removedMemberships = (await tx.userGroup.count({ where: { user_id: id } })) as number;
+      // Login and ExternalAccount are onDelete: Restrict; clear them first.
+      // LoginEvent rows cascade from Login. Everything else cascades or
+      // is set null by the User delete (audit history keeps its rows).
+      await tx.login.deleteMany({ where: { user_id: id } });
+      await tx.externalAccount.deleteMany({ where: { user_id: id } });
+      await tx.user.delete({ where: { id } });
       await tx.auditEvent.create({
         data: {
           action: 'delete_user',
           actor_user_id: actorId,
-          target_user_id: id,
-          details: { removed_group_memberships: removedMemberships },
+          target_user_id: null,
+          target_entity_type: 'User',
+          target_entity_id: String(id),
+          details: {
+            deleted_user_id: id,
+            username: user.username,
+            email: user.primary_email,
+            display_name: user.display_name,
+            removed_group_memberships: removedMemberships,
+          },
         },
       });
     });
@@ -232,8 +269,6 @@ adminUsersRouter.delete('/users/:id', async (req, res, next) => {
     adminBus.notify('users');
     adminBus.notify('groups');
     userBus.notifyUser(id);
-    // Lock the laptop roster entry (is_active changed); never throws.
-    await req.services.laptopAccounts.reconcile(id, actorId);
     res.json({ success: true, removedMemberships });
   } catch (err: any) {
     next(err);
@@ -684,6 +719,9 @@ function serializeUser(user: any) {
     // How the account was created (Prisma CreatedVia). The admin Users page
     // does not show 'laptop_import' rows as new.
     createdVia: user.created_via ?? null,
+    // False for deactivated or denied accounts; the admin list shows them
+    // marked Inactive.
+    isActive: user.is_active !== false,
     // True when this user can log in on a League laptop right now: has a
     // username and a roster-compatible password hash and is active. Only the boolean leaves the server; the hash
     // itself is never serialized.

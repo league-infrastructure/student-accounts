@@ -542,7 +542,7 @@ describe('AdminUsersPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /bulk delete/i }));
 
     await waitFor(() => {
-      expect(mockConfirm).toHaveBeenCalledWith('Delete 2 user(s)?');
+      expect(mockConfirm).toHaveBeenCalledWith('Permanently delete 2 user(s)? This cannot be undone.');
     });
     await waitFor(() => {
       const deleteCalls = mockFetch.mock.calls.filter(
@@ -908,7 +908,7 @@ describe('AdminUsersPanel', () => {
     });
     await waitFor(() => {
       const deleteCall = mockFetch.mock.calls.find(
-        (c) => typeof c[0] === 'string' && c[0].includes('/api/users/3') && c[1]?.method === 'DELETE',
+        (c) => typeof c[0] === 'string' && c[0].includes('/api/admin/users/3') && c[1]?.method === 'DELETE',
       );
       expect(deleteCall).toBeDefined();
     });
