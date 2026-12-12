@@ -10,6 +10,9 @@
  *                                      laptop flag/eligibility, the addresses
  *                                      the email dialog prefills from). Never
  *                                      returns a password or a hash.
+ * GET  /credentials/generate-password — { password }: a fresh suggested
+ *                                      password. Nothing is stored; the
+ *                                      admin saves it with PUT.
  * PUT  /users/:id/credentials        — body { username?, password?,
  *                                      generatePassword? } → { username,
  *                                      password? } with the plaintext only
@@ -37,6 +40,7 @@ import { prisma } from '../../services/prisma.js';
 import { UserRepository } from '../../services/repositories/user.repository.js';
 import { buildCredentialsEmail, isUndeliverableAddress } from '../../services/mail.service.js';
 import { NotFoundError, ValidationError } from '../../errors.js';
+import { generatePassword } from '../../utils/password.js';
 
 export const adminCredentialsRouter = Router();
 
@@ -92,6 +96,15 @@ adminCredentialsRouter.get(
     }
   },
 );
+
+// ---------------------------------------------------------------------------
+// GET /credentials/generate-password — suggestion only, nothing stored
+// ---------------------------------------------------------------------------
+
+adminCredentialsRouter.get('/credentials/generate-password', (_req: Request, res: Response): void => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ password: generatePassword() });
+});
 
 // ---------------------------------------------------------------------------
 // PUT /users/:id/credentials

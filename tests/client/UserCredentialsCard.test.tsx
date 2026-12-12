@@ -7,7 +7,7 @@
  *  - Renders the username from the GET; password placeholder reflects hasPassword
  *  - Save PUTs only the changed fields; a 400 shows the server's message
  *  - A short password is refused client-side
- *  - Generate PUTs { generatePassword: true } and fills the password field
+ *  - Generate GETs a suggestion and fills the password field; nothing is saved until Save
  *  - Save and email: saves, then POSTs { to, password } to the default
  *    recipient; prompts when that address is .invalid; clears the field
  *  - defaultRecipient / isUndeliverable helpers
@@ -53,6 +53,9 @@ function setFetch(state: { current: CredentialsState }, onWrite: (call: FetchCal
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       const call = { url, method, body };
       calls.push(call);
+      if (method === 'GET' && url.endsWith('/generate-password')) {
+        return jsonResponse(200, { password: 'tulip-river-stone' });
+      }
       if (method === 'GET') return jsonResponse(200, state.current);
       return onWrite(call);
     }),
@@ -190,17 +193,25 @@ describe('UserCredentialsCard — render and save', () => {
 // ---------------------------------------------------------------------------
 
 describe('UserCredentialsCard — generate', () => {
-  it('PUTs { generatePassword: true } and fills the password field', async () => {
-    setFetch({ current: BASE }, () => jsonResponse(200, { username: 'alice', password: 'tulip-river-stone' }));
+  it('fills the password field without saving; Save then PUTs it', async () => {
+    setFetch({ current: BASE }, () => jsonResponse(200, { username: 'alice' }));
     renderCard();
     const { password } = await ready();
 
     fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
 
     await waitFor(() => expect(password.value).toBe('tulip-river-stone'));
-    expect(writes()[0].body).toEqual({ generatePassword: true });
-    // Already stored: Save has nothing to do.
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(writes()).toHaveLength(0);
+    const save = screen.getByRole('button', { name: 'Save' });
+    expect(save).toBeEnabled();
+
+    fireEvent.click(save);
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toMatchObject({
+      url: '/api/admin/users/7/credentials',
+      method: 'PUT',
+      body: { password: 'tulip-river-stone' },
+    });
   });
 });
 
@@ -209,7 +220,7 @@ describe('UserCredentialsCard — generate', () => {
 // ---------------------------------------------------------------------------
 
 describe('UserCredentialsCard — save and email', () => {
-  it('after Generate, emails { to, password } to the notification address and clears the field', async () => {
+  it('after Generate, saves then emails { to, password } to the notification address and clears the field', async () => {
     const state = { current: { ...BASE, notificationEmail: 'parent@example.com' } };
     setFetch(state, (call) =>
       call.url.endsWith('/email')
@@ -225,6 +236,7 @@ describe('UserCredentialsCard — save and email', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save and email credentials' }));
 
     await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes()[0]).toMatchObject({ method: 'PUT', body: { password: 'tulip-river-stone' } });
     expect(writes()[1]).toMatchObject({
       url: '/api/admin/users/7/credentials/email',
       method: 'POST',

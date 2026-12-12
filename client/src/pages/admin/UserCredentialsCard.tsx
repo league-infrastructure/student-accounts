@@ -6,8 +6,9 @@
  *
  *   - Save        → PUT /api/admin/users/:id/credentials { username?, password? }
  *                   (only the fields that changed; blank password = keep it)
- *   - Generate    → PUT ... { generatePassword: true }; the server stores it and
- *                   the plaintext is put in the password field
+ *   - Generate    → GET /api/admin/credentials/generate-password; the
+ *                   suggestion goes in the password field. Nothing is stored
+ *                   until Save (or Save and email).
  *   - Save and email → Save, then POST .../credentials/email to the
  *                   notification (else primary) address, prompting if neither
  *                   can receive mail; includes the password when one is in
@@ -67,13 +68,20 @@ async function readError(res: Response): Promise<string> {
 
 async function putCredentials(
   userId: number,
-  body: { username?: string; password?: string; generatePassword?: boolean },
+  body: { username?: string; password?: string },
 ): Promise<SetResult> {
   const res = await fetch(`/api/admin/users/${userId}/credentials`, {
     method: 'PUT',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
+/** A suggested password from the server's word list. Not stored. */
+async function fetchGeneratedPassword(): Promise<{ password: string }> {
+  const res = await fetch('/api/admin/credentials/generate-password');
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
 }
@@ -120,7 +128,7 @@ export default function UserCredentialsCard({ userId }: Props) {
 
   /** Typed or generated password. Blank means "keep the current one". */
   const [passwordInput, setPasswordInput] = useState('');
-  /** The plaintext the server already stored (after Generate or Save);
+  /** The plaintext the server already stored (after Save);
    *  kept only in component state so it can go into the email. */
   const [savedPlaintext, setSavedPlaintext] = useState<string | null>(null);
 
@@ -164,12 +172,9 @@ export default function UserCredentialsCard({ userId }: Props) {
   }
 
   async function onGenerate() {
-    const result = await run(() => putCredentials(userId, { generatePassword: true }));
+    const result = await run(() => fetchGeneratedPassword());
     if (!result?.password) return;
     setPasswordInput(result.password);
-    setSavedPlaintext(result.password);
-    showToast('New password generated and saved', 'success');
-    await refetch();
   }
 
   async function onSaveAndEmail() {

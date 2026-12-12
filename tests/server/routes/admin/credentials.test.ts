@@ -151,6 +151,21 @@ describe('admin credentials — auth', () => {
 // GET
 // ---------------------------------------------------------------------------
 
+describe('GET /api/admin/credentials/generate-password', () => {
+  it('returns a suggested password without storing anything', async () => {
+    const user = await makeUser({ username: 'gp', password_hash: null } as any);
+    const { agent } = await loginAs('admin@example.com');
+
+    const res = await agent.get('/api/admin/credentials/generate-password');
+
+    expect(res.status).toBe(200);
+    expect(typeof res.body.password).toBe('string');
+    expect(res.body.password).toMatch(/^[a-z]+-[a-z]+-[a-z]+$/);
+    const after = await (prisma as any).user.findUnique({ where: { id: user.id } });
+    expect(after.password_hash).toBeNull();
+  });
+});
+
 describe('GET /api/admin/users/:id/credentials', () => {
   it('reports the current state without any hash', async () => {
     const user = await makeUser({
