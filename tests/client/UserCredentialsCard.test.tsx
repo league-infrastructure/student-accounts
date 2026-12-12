@@ -1,22 +1,20 @@
 /**
  * Tests for UserCredentialsCard (sprint 002 "laptop accounts" T005).
  *
+ * One-row card: [username] [password] [Generate] [Save] [Save and email credentials]
+ *
  * Covers:
- *  - Renders the current username / password state from the GET
- *  - Save username PUTs { username }; a 400 shows the server's rule message
- *  - Set password: min length and confirm mismatch refused client-side;
- *    a good pair PUTs { password } and the plaintext is shown once
- *  - Generate PUTs { generatePassword: true }; the returned password is shown
- *    once with Copy and the GET never brings it back
- *  - Email dialog: To prefilled from notificationEmail ?? primaryEmail,
- *    empty when that ends in .invalid; the "include password" checkbox is
- *    disabled with no plaintext and checked when there is one; Send POSTs
- *    { to, password, note }; the plaintext is cleared after a send
+ *  - Renders the username from the GET; password placeholder reflects hasPassword
+ *  - Save PUTs only the changed fields; a 400 shows the server's message
+ *  - A short password is refused client-side
+ *  - Generate PUTs { generatePassword: true } and fills the password field
+ *  - Save and email: saves, then POSTs { to, password } to the default
+ *    recipient; prompts when that address is .invalid; clears the field
  *  - defaultRecipient / isUndeliverable helpers
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import UserCredentialsCard, {
   defaultRecipient,
@@ -109,31 +107,36 @@ describe('defaultRecipient / isUndeliverable', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Render + username
+// Render + Save
 // ---------------------------------------------------------------------------
 
-describe('UserCredentialsCard — username', () => {
-  it('shows the current username and password state', async () => {
+async function ready() {
+  const username = (await screen.findByLabelText('Username')) as HTMLInputElement;
+  await waitFor(() => expect(username.value).toBe('alice'));
+  const password = screen.getByLabelText('Password') as HTMLInputElement;
+  return { username, password };
+}
+
+describe('UserCredentialsCard — render and save', () => {
+  it('shows the username; password placeholder reflects whether one is set', async () => {
     setFetch({ current: BASE }, () => jsonResponse(200, {}));
     renderCard();
-    const input = (await screen.findByLabelText('Username')) as HTMLInputElement;
-    await waitFor(() => expect(input.value).toBe('alice'));
-    expect(screen.getByText('No password set.')).toBeInTheDocument();
-    expect(screen.getByText(/Laptop login rules/)).toBeInTheDocument();
+    const { password } = await ready();
+    expect(password.placeholder).toBe('no password');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 
-  it('PUTs { username } on Save and refetches', async () => {
+  it('PUTs only the username when only it changed', async () => {
     const state = { current: BASE };
     setFetch(state, (call) => {
       state.current = { ...BASE, username: call.body.username };
       return jsonResponse(200, { username: call.body.username });
     });
     renderCard();
-    const input = (await screen.findByLabelText('Username')) as HTMLInputElement;
-    await waitFor(() => expect(input.value).toBe('alice'));
+    const { username } = await ready();
 
-    fireEvent.change(input, { target: { value: 'alice-2' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save username' }));
+    fireEvent.change(username, { target: { value: 'alice-2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0]).toMatchObject({
@@ -141,200 +144,123 @@ describe('UserCredentialsCard — username', () => {
       method: 'PUT',
       body: { username: 'alice-2' },
     });
-    await waitFor(() => expect(screen.getByText(/Username set to alice-2/)).toBeInTheDocument());
+    expect(writes()[0].body.password).toBeUndefined();
   });
 
-  it('shows the server validation message on a 400', async () => {
-    const RULE = 'Usernames for laptop login are 3-32 characters: lowercase letters, digits and dashes, starting with a letter or digit.';
-    setFetch({ current: BASE }, () => jsonResponse(400, { error: RULE }));
+  it('PUTs username and password together', async () => {
+    setFetch({ current: BASE }, (call) => jsonResponse(200, { username: call.body.username }));
     renderCard();
-    const input = (await screen.findByLabelText('Username')) as HTMLInputElement;
-    await waitFor(() => expect(input.value).toBe('alice'));
+    const { username, password } = await ready();
 
-    fireEvent.change(input, { target: { value: 'Student' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save username' }));
+    fireEvent.change(username, { target: { value: 'alice-2' } });
+    fireEvent.change(password, { target: { value: 'secret123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent(RULE);
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0].body).toEqual({ username: 'alice-2', password: 'secret123' });
   });
-});
 
-// ---------------------------------------------------------------------------
-// Password
-// ---------------------------------------------------------------------------
-
-describe('UserCredentialsCard — set password', () => {
-  it('refuses a short password and a mismatch without calling the server', async () => {
+  it('refuses a short password without calling the server', async () => {
     setFetch({ current: BASE }, () => jsonResponse(200, {}));
     renderCard();
-    await screen.findByText('No password set.');
+    const { password } = await ready();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Set password' }));
-    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'abc' } });
-    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'abc' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save password' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/at least 4 characters/);
+    fireEvent.change(password, { target: { value: 'ab' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'purple-cactus' } });
-    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'purple-cactis' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save password' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/do not match/);
-
+    expect(await screen.findByRole('alert')).toHaveTextContent(/at least 4/);
     expect(writes()).toHaveLength(0);
   });
 
-  it('PUTs { password } and shows the plaintext once', async () => {
-    const state = { current: BASE };
-    setFetch(state, (call) => {
-      state.current = { ...BASE, hasPassword: true };
-      return jsonResponse(200, { username: 'alice', password: call.body.password });
-    });
+  it('shows the server validation message on a 400', async () => {
+    const RULE = 'Usernames for laptop login are 3-32 characters.';
+    setFetch({ current: BASE }, () => jsonResponse(400, { error: RULE }));
     renderCard();
-    await screen.findByText('No password set.');
+    const { username } = await ready();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Set password' }));
-    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'purple-cactus-river' } });
-    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'purple-cactus-river' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save password' }));
+    fireEvent.change(username, { target: { value: 'Student' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-    const box = await screen.findByTestId('credentials-plaintext');
-    expect(within(box).getByText('purple-cactus-river')).toBeInTheDocument();
-    expect(writes()[0]).toMatchObject({ method: 'PUT', body: { password: 'purple-cactus-river' } });
-    await waitFor(() => expect(screen.getByText('A password is set.')).toBeInTheDocument());
+    expect(await screen.findByRole('alert')).toHaveTextContent(RULE);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Generate
+// ---------------------------------------------------------------------------
 
 describe('UserCredentialsCard — generate', () => {
-  it('PUTs { generatePassword: true } and shows the result once with Copy; Hide clears it', async () => {
-    const state = { current: BASE };
-    setFetch(state, () => {
-      state.current = { ...BASE, hasPassword: true };
-      return jsonResponse(200, { username: 'alice', password: 'maple-robot-seven' });
-    });
+  it('PUTs { generatePassword: true } and fills the password field', async () => {
+    setFetch({ current: BASE }, () => jsonResponse(200, { username: 'alice', password: 'tulip-river-stone' }));
     renderCard();
-    await screen.findByText('No password set.');
+    const { password } = await ready();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Generate password' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
 
-    const box = await screen.findByTestId('credentials-plaintext');
-    expect(within(box).getByText('maple-robot-seven')).toBeInTheDocument();
-    expect(writes()).toEqual([
-      { url: '/api/admin/users/7/credentials', method: 'PUT', body: { generatePassword: true } },
-    ]);
-
-    fireEvent.click(within(box).getByRole('button', { name: 'Copy' }));
-    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith('maple-robot-seven'));
-
-    // The refetched GET carries no password; only component state does.
-    await waitFor(() => expect(screen.getByText('A password is set.')).toBeInTheDocument());
-    expect(screen.getByText('maple-robot-seven')).toBeInTheDocument();
-
-    fireEvent.click(within(box).getByRole('button', { name: 'Hide password' }));
-    expect(screen.queryByTestId('credentials-plaintext')).toBeNull();
-    expect(screen.queryByText('maple-robot-seven')).toBeNull();
+    await waitFor(() => expect(password.value).toBe('tulip-river-stone'));
+    expect(writes()[0].body).toEqual({ generatePassword: true });
+    // Already stored: Save has nothing to do.
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 });
 
 // ---------------------------------------------------------------------------
-// Email dialog
+// Save and email
 // ---------------------------------------------------------------------------
 
-describe('UserCredentialsCard — email dialog', () => {
-  it('prefills To with notificationEmail and disables the password checkbox without a plaintext', async () => {
-    setFetch({ current: { ...BASE, notificationEmail: 'parent@example.com' } }, () => jsonResponse(200, {}));
-    renderCard();
-    await screen.findByText('No password set.');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Email credentials…' }));
-
-    const dialog = await screen.findByRole('dialog');
-    expect((within(dialog).getByLabelText('To') as HTMLInputElement).value).toBe('parent@example.com');
-    const checkbox = within(dialog).getByRole('checkbox') as HTMLInputElement;
-    expect(checkbox).toBeDisabled();
-    expect(checkbox.checked).toBe(false);
-  });
-
-  it('falls back to primaryEmail and leaves To empty for a .invalid address', async () => {
-    const state = { current: { ...BASE, primaryEmail: 'bob@example.com' } };
-    setFetch(state, () => jsonResponse(200, {}));
-    const { unmount } = renderCard();
-    await screen.findByText('No password set.');
-    fireEvent.click(screen.getByRole('button', { name: 'Email credentials…' }));
-    expect(((await screen.findByRole('dialog')) && (screen.getByLabelText('To') as HTMLInputElement)).value).toBe(
-      'bob@example.com',
-    );
-    unmount();
-
-    setFetch({ current: { ...BASE, primaryEmail: 'carol@laptop.invalid' } }, () => jsonResponse(200, {}));
-    renderCard(8);
-    await screen.findByText('No password set.');
-    fireEvent.click(screen.getByRole('button', { name: 'Email credentials…' }));
-    await screen.findByRole('dialog');
-    expect((screen.getByLabelText('To') as HTMLInputElement).value).toBe('');
-  });
-
-  it('after Generate the checkbox is enabled and checked; Send POSTs to/password/note and clears the plaintext', async () => {
+describe('UserCredentialsCard — save and email', () => {
+  it('after Generate, emails { to, password } to the notification address and clears the field', async () => {
     const state = { current: { ...BASE, notificationEmail: 'parent@example.com' } };
-    setFetch(state, (call) => {
-      if (call.method === 'PUT') {
-        state.current = { ...state.current, hasPassword: true };
-        return jsonResponse(200, { username: 'alice', password: 'maple-robot-seven' });
-      }
-      return jsonResponse(200, { sent: true });
-    });
+    setFetch(state, (call) =>
+      call.url.endsWith('/email')
+        ? jsonResponse(200, { sent: true })
+        : jsonResponse(200, { username: 'alice', password: 'tulip-river-stone' }),
+    );
     renderCard();
-    await screen.findByText('No password set.');
+    const { password } = await ready();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Generate password' }));
-    await screen.findByTestId('credentials-plaintext');
+    fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
+    await waitFor(() => expect(password.value).toBe('tulip-river-stone'));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Email credentials…' }));
-    const dialog = await screen.findByRole('dialog');
-    const checkbox = within(dialog).getByRole('checkbox') as HTMLInputElement;
-    expect(checkbox).not.toBeDisabled();
-    expect(checkbox.checked).toBe(true);
-
-    fireEvent.change(within(dialog).getByLabelText('To'), { target: { value: 'mum@example.com' } });
-    fireEvent.change(within(dialog).getByLabelText('Note'), { target: { value: 'See you Tuesday.' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Send' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save and email credentials' }));
 
     await waitFor(() => expect(writes()).toHaveLength(2));
-    expect(writes()[1]).toEqual({
+    expect(writes()[1]).toMatchObject({
       url: '/api/admin/users/7/credentials/email',
       method: 'POST',
-      body: { to: 'mum@example.com', password: 'maple-robot-seven', note: 'See you Tuesday.' },
+      body: { to: 'parent@example.com', password: 'tulip-river-stone' },
     });
-
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(screen.queryByTestId('credentials-plaintext')).toBeNull();
-    expect(screen.queryByText('maple-robot-seven')).toBeNull();
-    expect(screen.getByText(/Credentials emailed to mum@example.com/)).toBeInTheDocument();
+    await waitFor(() => expect(password.value).toBe(''));
   });
 
-  it('sends without the password when the checkbox is unticked and refuses a .invalid To client-side', async () => {
-    const state = { current: BASE };
-    setFetch(state, (call) => {
-      if (call.method === 'PUT') return jsonResponse(200, { username: 'alice', password: 'maple-robot-seven' });
-      return jsonResponse(200, { sent: true });
-    });
+  it('saves a typed password first, then emails without prompting', async () => {
+    setFetch({ current: BASE }, (call) =>
+      call.url.endsWith('/email') ? jsonResponse(200, { sent: true }) : jsonResponse(200, { username: 'alice' }),
+    );
     renderCard();
-    await screen.findByText('No password set.');
-    fireEvent.click(screen.getByRole('button', { name: 'Generate password' }));
-    await screen.findByTestId('credentials-plaintext');
+    const { password } = await ready();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Email credentials…' }));
-    const dialog = await screen.findByRole('dialog');
-
-    fireEvent.change(within(dialog).getByLabelText('To'), { target: { value: 'x@laptop.invalid' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Send' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/cannot receive mail/);
-    expect(writes()).toHaveLength(1); // only the PUT
-
-    fireEvent.click(within(dialog).getByRole('checkbox'));
-    fireEvent.change(within(dialog).getByLabelText('To'), { target: { value: 'parent@example.com' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Send' }));
+    fireEvent.change(password, { target: { value: 'secret123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save and email credentials' }));
 
     await waitFor(() => expect(writes()).toHaveLength(2));
-    expect(writes()[1].body).toEqual({ to: 'parent@example.com' });
+    expect(writes()[0]).toMatchObject({ method: 'PUT', body: { password: 'secret123' } });
+    expect(writes()[1]).toMatchObject({ body: { to: 'alice@example.com', password: 'secret123' } });
+  });
+
+  it('prompts for an address when the default is .invalid, and omits the password when none is in the field', async () => {
+    const prompt = vi.fn(() => 'parent@example.com');
+    vi.stubGlobal('prompt', prompt);
+    setFetch({ current: { ...BASE, primaryEmail: 'alice@laptop.invalid' } }, () =>
+      jsonResponse(200, { sent: true }),
+    );
+    renderCard();
+    await ready();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save and email credentials' }));
+
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(prompt).toHaveBeenCalled();
+    expect(writes()[0].body).toEqual({ to: 'parent@example.com' });
   });
 });

@@ -2,20 +2,12 @@
  * UserDetailPanel — admin detail view for a single user.
  *
  * Layout (top-down):
- *   1. Identity card — display name + all known email addresses.
- *   1a. Credentials card — username / password / email credentials (admin).
- *   1a'. Laptop login card — state, dirty indicator, Push now.
- *   2. Account blocks, one per account kind:
- *        - External Google (read-only; only shown if present)
- *        - League         (read-only; only shown if present)
- *        - Student        (with Add / Delete buttons for students)
- *        - Pike13         (read-only snippet; only shown if linked)
- *        - Claude         (with Add / Suspend / Delete buttons)
- *   3. Danger zone (student-only) — full deprovision.
- *
- * The old table-of-ExternalAccounts layout was misleading: it mixed types
- * with different admin capabilities and showed Suspend/Remove on rows where
- * those actions were no-ops. Each kind gets its own card now.
+ *   1. Identity card — display name, role, and one line per identity:
+ *      Google email(s), GitHub username(s), League username / student email.
+ *   2. Credentials card — username + password on one row.
+ *   3. Laptop login, Groups, LLM proxy cards.
+ *   4. Pike13 (read-only; only shown if linked).
+ *   5. Danger zone (student-only) — full deprovision.
  */
 
 import { useState } from 'react';
@@ -27,7 +19,7 @@ import UserLlmProxyCard from './UserLlmProxyCard';
 import UserCredentialsCard from './UserCredentialsCard';
 import UserLaptopCard from './UserLaptopCard';
 import MergeWithDialog from './MergeWithDialog';
-import { isStudentLeagueEmail, isStaffLeagueEmail } from '../../lib/email-domain';
+import { isStudentLeagueEmail } from '../../lib/email-domain';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -158,44 +150,6 @@ export default function UserDetailPanel() {
     finally { setBusy(false); }
   }
 
-  async function provisionStudent() {
-    if (!user) return;
-    await run(
-      () => apiPost(`/api/admin/users/${user.id}/provision-workspace`),
-      `Create a @students.jointheleague.org account for ${prettifyNameFromUser()}?\n\n` +
-        `A Google Workspace account will be provisioned in the student's cohort OU.`,
-    );
-  }
-
-  async function suspendExternal(account: ExternalAccount, label: string) {
-    await run(
-      () => apiPost(`/api/admin/external-accounts/${account.id}/suspend`),
-      `Suspend the ${label}? This can be reversed.`,
-    );
-  }
-
-  async function unsuspendExternal(account: ExternalAccount, label: string) {
-    await run(
-      () => apiPost(`/api/admin/external-accounts/${account.id}/unsuspend`),
-      `Unsuspend the ${label}?`,
-    );
-  }
-
-  async function removeExternal(account: ExternalAccount, label: string, note = '') {
-    await run(
-      () => apiPost(`/api/admin/external-accounts/${account.id}/remove`),
-      `Delete the ${label}?${note ? `\n\n${note}` : ''}`,
-    );
-  }
-
-  async function provisionClaude() {
-    if (!user) return;
-    await run(
-      () => apiPost(`/api/admin/users/${user.id}/provision-claude`),
-      `Invite ${prettifyNameFromUser()} to Claude?`,
-    );
-  }
-
   async function deprovision() {
     if (!user) return;
     const eligible = user.externalAccounts.filter(
@@ -220,55 +174,13 @@ export default function UserDetailPanel() {
     return prettifyName({ email: user.email, displayName: user.displayName });
   }
 
-  /** Collect every unique email we know for this user. */
-  function allEmails(): string[] {
-    if (!user) return [];
-    const out: string[] = [];
-    const seen = new Set<string>();
-    const add = (e?: string | null) => {
-      if (!e) return;
-      const k = e.toLowerCase();
-      if (seen.has(k)) return;
-      seen.add(k); out.push(e);
-    };
-    add(user.email);
-    for (const l of user.logins) add(l.providerEmail);
-    for (const a of user.externalAccounts) {
-      if (a.type === 'workspace') add(a.externalId);
-    }
-    return out;
-  }
-
-  /** Email addresses of a given flavor. */
-  function emailsMatching(pred: (e: string) => boolean): string[] {
-    return allEmails().filter(pred);
-  }
-
   if (loading) return <p style={loadingStyle}>Loading user…</p>;
   if (pageError) return <p style={errorStyle}>{pageError}</p>;
   if (!user) return null;
 
   const role = (user.role ?? '').toLowerCase();
   const isStudent = role === 'student';
-  const emails = allEmails();
-  const studentEmails = emailsMatching(isStudentLeagueEmail);
-  const leagueStaffEmails = emailsMatching(isStaffLeagueEmail);
-  const externalGoogleLogin = user.logins.find(
-    (l) => l.provider === 'google' &&
-           !!l.providerEmail &&
-           !/@([a-z0-9-]+\.)?jointheleague\.org$/i.test(l.providerEmail ?? ''),
-  );
-  const studentWorkspaceAcct = user.externalAccounts.find(
-    (a) => a.type === 'workspace' &&
-           ['active', 'pending', 'suspended'].includes(a.status) &&
-           !!a.externalId && isStudentLeagueEmail(a.externalId),
-  );
-  const claudeAcct = user.externalAccounts.find(
-    (a) => a.type === 'claude' && (a.status === 'active' || a.status === 'pending' || a.status === 'suspended'),
-  );
-  const claudeRemoved = user.externalAccounts.find(
-    (a) => a.type === 'claude' && a.status === 'removed',
-  );
+  const identities = identityLines(user);
 
   // -------------------------------------------------------------------------
   // Render
@@ -314,11 +226,13 @@ export default function UserDetailPanel() {
             />
           </span>
         </div>
-        <div style={{ marginTop: 10, fontSize: 13 }}>
-          <div style={{ color: '#64748b', marginBottom: 4 }}>Email addresses</div>
-          <ul style={{ margin: 0, paddingLeft: 20, color: '#0f172a' }}>
-            {emails.map((e) => (<li key={e.toLowerCase()}>{e}</li>))}
-          </ul>
+        <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {identities.map((line) => (
+            <div key={`${line.kind}:${line.text}`} style={identityLineStyle}>
+              <IdentityIcon kind={line.kind} />
+              <span style={{ fontFamily: line.kind === 'email' ? undefined : monoFont }}>{line.text}</span>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -355,85 +269,6 @@ export default function UserDetailPanel() {
       />
 
       {/* ================================================================== */}
-      {/* 2. External Google (read-only; only if present)                     */}
-      {/* ================================================================== */}
-      {externalGoogleLogin && (
-        <AccountCard title="External Google">
-          <Kv k="Email" v={externalGoogleLogin.providerEmail ?? '—'} />
-          <Kv k="Google ID" v={externalGoogleLogin.providerUserId} />
-          <div style={mutedHintStyle}>Managed by Google — no admin action available here.</div>
-        </AccountCard>
-      )}
-
-      {/* ================================================================== */}
-      {/* 3. League (read-only; only if present)                              */}
-      {/* ================================================================== */}
-      {leagueStaffEmails.length > 0 && (
-        <AccountCard title="League (staff)">
-          {leagueStaffEmails.map((e) => (<div key={e} style={{ fontFamily: 'monospace' }}>{e}</div>))}
-          <div style={mutedHintStyle}>Managed in Google Workspace — no admin action available here.</div>
-        </AccountCard>
-      )}
-
-      {/* ================================================================== */}
-      {/* 4. Student account (add / unsuspend / delete)                        */}
-      {/* ================================================================== */}
-      {(isStudent || studentEmails.length > 0) && (
-        <AccountCard title="Student account">
-          {studentEmails.length > 0 ? (
-            <>
-              {studentEmails.map((e) => (<div key={e} style={{ fontFamily: 'monospace' }}>{e}</div>))}
-              {studentWorkspaceAcct ? (
-                <>
-                  <Kv k="Status" v={<StatusPill status={studentWorkspaceAcct.status} />} />
-                  <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-                    {studentWorkspaceAcct.status === 'suspended' && (
-                      <ActionButton
-                        variant="primary"
-                        disabled={busy}
-                        onClick={() => unsuspendExternal(studentWorkspaceAcct, 'student account')}
-                      >
-                        Unsuspend Student Account
-                      </ActionButton>
-                    )}
-                    <ActionButton
-                      variant="danger"
-                      disabled={busy || studentWorkspaceAcct.status === 'removed'}
-                      onClick={() => removeExternal(
-                        studentWorkspaceAcct,
-                        'student account',
-                        'The Google Workspace account will be suspended now and hard-deleted after 3 days.',
-                      )}
-                    >
-                      Delete Student Account
-                    </ActionButton>
-                  </div>
-                </>
-              ) : (
-                <div style={mutedHintStyle}>
-                  Synced from Google; not tracked as an app-managed account.
-                </div>
-              )}
-            </>
-          ) : (
-            <>
-              <div style={{ color: '#64748b', fontStyle: 'italic', marginBottom: 10 }}>
-                No student account yet.
-              </div>
-              <ActionButton
-                variant="primary"
-                disabled={busy || !user.cohort}
-                title={user.cohort ? undefined : 'Assign a cohort before creating a student account.'}
-                onClick={provisionStudent}
-              >
-                + Add Student Account
-              </ActionButton>
-            </>
-          )}
-        </AccountCard>
-      )}
-
-      {/* ================================================================== */}
       {/* 5. Pike13 (read-only; only if linked)                                */}
       {/* ================================================================== */}
       {pike13Data?.present === true && (
@@ -454,77 +289,13 @@ export default function UserDetailPanel() {
       )}
 
       {/* ================================================================== */}
-      {/* 6. Claude                                                            */}
-      {/* ================================================================== */}
-      <AccountCard title="Claude">
-        {claudeAcct ? (
-          <>
-            <Kv k="Status" v={<StatusPill status={claudeAcct.status} />} />
-            <Kv k="Anthropic ID" v={claudeAcct.externalId ?? '—'} />
-            {claudeAcct.status === 'suspended' &&
-              claudeAcct.externalId &&
-              !claudeAcct.externalId.startsWith('invite_') && (
-                <div style={mutedHintStyle}>
-                  Claude user accounts can't be un-suspended — delete this account
-                  and re-invite with + Add Claude Account.
-                </div>
-              )}
-            <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-              {claudeAcct.status === 'suspended' &&
-                claudeAcct.externalId?.startsWith('invite_') && (
-                  <ActionButton
-                    variant="primary"
-                    disabled={busy}
-                    onClick={() => unsuspendExternal(claudeAcct, 'Claude account')}
-                  >
-                    Unsuspend Claude
-                  </ActionButton>
-                )}
-              <ActionButton
-                variant="warning"
-                disabled={busy || claudeAcct.status !== 'active'}
-                onClick={() => suspendExternal(claudeAcct, 'Claude account')}
-              >
-                Disable Claude
-              </ActionButton>
-              <ActionButton
-                variant="danger"
-                disabled={busy}
-                onClick={() => removeExternal(claudeAcct, 'Claude account')}
-              >
-                Delete Claude
-              </ActionButton>
-            </div>
-          </>
-        ) : (
-          <>
-            {claudeRemoved && (
-              <div style={{ color: '#64748b', fontSize: 12, marginBottom: 6 }}>
-                Previously removed — re-invite below.
-              </div>
-            )}
-            <div style={{ color: '#64748b', fontStyle: 'italic', marginBottom: 10 }}>
-              No Claude account.
-            </div>
-            <ActionButton
-              variant="primary"
-              disabled={busy}
-              onClick={provisionClaude}
-            >
-              + Add Claude Account
-            </ActionButton>
-          </>
-        )}
-      </AccountCard>
-
-      {/* ================================================================== */}
       {/* 7. Danger zone                                                       */}
       {/* ================================================================== */}
       {isStudent && (
         <section style={dangerZoneStyle}>
           <h3 style={{ margin: '0 0 6px', color: '#b91c1c', fontSize: 14 }}>Danger Zone</h3>
           <p style={{ margin: '0 0 10px', fontSize: 13, color: '#475569' }}>
-            Deprovision removes all active Workspace and Claude accounts for this student. Pike13 and external Google logins are not touched.
+            Removes the student's League Workspace account. Pike13 and their own Google/GitHub logins are not touched.
           </p>
           <ActionButton variant="danger" disabled={busy} onClick={deprovision}>
             Deprovision Student
@@ -533,6 +304,64 @@ export default function UserDetailPanel() {
       )}
     </div>
   );
+}
+
+// ---------------------------------------------------------------------------
+// Identity lines
+// ---------------------------------------------------------------------------
+
+type IdentityKind = 'google' | 'github' | 'league' | 'email';
+
+interface IdentityLine {
+  kind: IdentityKind;
+  text: string;
+}
+
+/**
+ * One line per way we know this person: Google sign-in email(s), GitHub
+ * username(s), League username and @students.jointheleague.org address.
+ * The primary email gets its own line only if no other line shows it.
+ */
+export function identityLines(user: Pick<UserDetail, 'email' | 'username' | 'logins' | 'externalAccounts'>): IdentityLine[] {
+  const out: IdentityLine[] = [];
+  const seen = new Set<string>();
+  const add = (kind: IdentityKind, text?: string | null) => {
+    if (!text) return;
+    const key = `${kind}:${text.toLowerCase()}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ kind, text });
+  };
+  for (const l of user.logins) {
+    if (l.provider === 'google') add('google', l.providerEmail);
+  }
+  for (const l of user.logins) {
+    if (l.provider === 'github') add('github', l.providerUsername ?? l.providerEmail);
+  }
+  add('league', user.username);
+  for (const a of user.externalAccounts) {
+    if (a.type === 'workspace' && a.status !== 'removed' && a.externalId && isStudentLeagueEmail(a.externalId)) {
+      add('league', a.externalId);
+    }
+  }
+  const shown = out.some((l) => l.text.toLowerCase() === user.email.toLowerCase());
+  if (!shown) add('email', user.email);
+  return out;
+}
+
+const IDENTITY_ICONS: Record<IdentityKind, { src?: string; label: string }> = {
+  google: { src: 'https://www.google.com/favicon.ico', label: 'Google' },
+  github: { src: 'https://github.githubassets.com/favicons/favicon.svg', label: 'GitHub' },
+  league: { src: 'https://images.jointheleague.org/logos/flag.png', label: 'League' },
+  email: { label: 'Email' },
+};
+
+function IdentityIcon({ kind }: { kind: IdentityKind }) {
+  const icon = IDENTITY_ICONS[kind];
+  if (!icon.src) {
+    return <span aria-label={icon.label} title={icon.label} style={{ width: 16, textAlign: 'center' }}>✉</span>;
+  }
+  return <img src={icon.src} alt={icon.label} title={icon.label} style={{ width: 16, height: 16 }} />;
 }
 
 // ---------------------------------------------------------------------------
@@ -623,6 +452,14 @@ function roleBadgeStyle(role: string): React.CSSProperties {
 // ---------------------------------------------------------------------------
 
 const pageStyle: React.CSSProperties = { maxWidth: 780 };
+const monoFont = 'ui-monospace, SFMono-Regular, Menlo, monospace';
+const identityLineStyle: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  fontSize: 14,
+  color: '#0f172a',
+};
 const cardStyle: React.CSSProperties = {
   background: '#fff',
   border: '1px solid #e2e8f0',

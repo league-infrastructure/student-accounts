@@ -2,20 +2,20 @@
  * UserCredentialsCard — admin controls for a student's sign-in credentials
  * (sprint 002 "laptop accounts" T005, SUC-003).
  *
- * Rendered inside UserDetailPanel with the same inline-style vocabulary as
- * the neighbouring cards. Three things an instructor needs at the start of
- * a class:
+ * One row: [username] [password] [Generate] [Save] [Save and email credentials]
  *
- *   - Username: field + Save            → PUT /api/admin/users/:id/credentials { username }
- *   - Password: "Set password" (typed, min 4, confirm) or "Generate"
- *                                       → PUT ... { password } | { generatePassword: true }
- *   - "Email credentials…" dialog        → POST /api/admin/users/:id/credentials/email
+ *   - Save        → PUT /api/admin/users/:id/credentials { username?, password? }
+ *                   (only the fields that changed; blank password = keep it)
+ *   - Generate    → PUT ... { generatePassword: true }; the server stores it and
+ *                   the plaintext is put in the password field
+ *   - Save and email → Save, then POST .../credentials/email to the
+ *                   notification (else primary) address, prompting if neither
+ *                   can receive mail; includes the password when one is in
+ *                   the field.
  *
- * Plaintext-once invariant: the server returns the password only in the PUT
- * response. It lives in this component's state, is shown once with Copy,
- * can be included in the email while it is there, and is cleared after the
- * email is sent, when the admin hides it, and (being state) when the card
- * unmounts. It is never written to storage or re-fetched.
+ * Plaintext invariant: the password exists only in this component's state
+ * (the field) and is cleared once emailed or when the card unmounts. It is
+ * never written to storage or re-fetched.
  */
 
 import { useEffect, useState } from 'react';
@@ -91,7 +91,7 @@ async function postEmail(
   return res.json();
 }
 
-export default function UserCredentialsCard({ userId, userName }: Props) {
+export default function UserCredentialsCard({ userId }: Props) {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
 
@@ -111,7 +111,6 @@ export default function UserCredentialsCard({ userId, userName }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Username -----------------------------------------------------------------
   const [usernameInput, setUsernameInput] = useState('');
   const [usernameTouched, setUsernameTouched] = useState(false);
   useEffect(() => {
@@ -119,21 +118,14 @@ export default function UserCredentialsCard({ userId, userName }: Props) {
     if (!usernameTouched) setUsernameInput(state?.username ?? '');
   }, [state?.username, usernameTouched]);
 
-  // Password -----------------------------------------------------------------
-  const [showSetPassword, setShowSetPassword] = useState(false);
+  /** Typed or generated password. Blank means "keep the current one". */
   const [passwordInput, setPasswordInput] = useState('');
-  const [confirmInput, setConfirmInput] = useState('');
-  /** The plaintext just set or generated; shown once, never persisted. */
-  const [plaintext, setPlaintext] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  /** The plaintext the server already stored (after Generate or Save);
+   *  kept only in component state so it can go into the email. */
+  const [savedPlaintext, setSavedPlaintext] = useState<string | null>(null);
 
-  // Email dialog -------------------------------------------------------------
-  const [emailOpen, setEmailOpen] = useState(false);
-  const [toInput, setToInput] = useState('');
-  const [includePassword, setIncludePassword] = useState(false);
-  const [noteInput, setNoteInput] = useState('');
-
-  const name = userName ?? state?.displayName ?? 'this user';
+  const usernameChanged = usernameInput.trim() !== '' && usernameInput.trim() !== (state?.username ?? '');
+  const passwordChanged = passwordInput !== '' && passwordInput !== savedPlaintext;
 
   async function run<T>(fn: () => Promise<T>): Promise<T | undefined> {
     setBusy(true);
@@ -149,92 +141,63 @@ export default function UserCredentialsCard({ userId, userName }: Props) {
     }
   }
 
-  async function saveUsername() {
-    const username = usernameInput.trim();
-    if (!username) {
-      setError('Enter a username.');
-      return;
-    }
-    const result = await run(() => putCredentials(userId, { username }));
-    if (!result) return;
-    setUsernameTouched(false);
-    showToast(`Username set to ${result.username}`, 'success');
-    await refetch();
-  }
-
-  async function savePassword() {
-    if (passwordInput.length < MIN_PASSWORD_LENGTH) {
+  /** Save whatever changed. Returns false if validation or the request failed. */
+  async function save(): Promise<boolean> {
+    if (!usernameChanged && !passwordChanged) return true;
+    if (passwordChanged && passwordInput.length < MIN_PASSWORD_LENGTH) {
       setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
-      return;
+      return false;
     }
-    if (passwordInput !== confirmInput) {
-      setError('The two passwords do not match.');
-      return;
-    }
-    const result = await run(() => putCredentials(userId, { password: passwordInput }));
-    if (!result) return;
-    setPlaintext(result.password ?? passwordInput);
-    setCopied(false);
-    setPasswordInput('');
-    setConfirmInput('');
-    setShowSetPassword(false);
-    showToast('Password set', 'success');
+    const body: { username?: string; password?: string } = {};
+    if (usernameChanged) body.username = usernameInput.trim();
+    if (passwordChanged) body.password = passwordInput;
+    const result = await run(() => putCredentials(userId, body));
+    if (!result) return false;
+    setUsernameTouched(false);
+    if (passwordChanged) setSavedPlaintext(passwordInput);
     await refetch();
+    return true;
   }
 
-  async function generatePassword() {
+  async function onSave() {
+    if (await save()) showToast('Credentials saved', 'success');
+  }
+
+  async function onGenerate() {
     const result = await run(() => putCredentials(userId, { generatePassword: true }));
     if (!result?.password) return;
-    setPlaintext(result.password);
-    setCopied(false);
-    setShowSetPassword(false);
-    showToast('Password generated', 'success');
+    setPasswordInput(result.password);
+    setSavedPlaintext(result.password);
+    showToast('New password generated and saved', 'success');
     await refetch();
   }
 
-  function copyPlaintext() {
-    if (!plaintext) return;
-    navigator.clipboard?.writeText(plaintext).then(
-      () => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      },
-      () => {},
-    );
-  }
-
-  function openEmailDialog() {
-    setToInput(defaultRecipient(state));
-    setIncludePassword(plaintext !== null);
-    setNoteInput('');
-    setError(null);
-    setEmailOpen(true);
-  }
-
-  async function sendEmail() {
-    const to = toInput.trim();
+  async function onSaveAndEmail() {
+    if (!(await save())) return;
+    let to = defaultRecipient(state);
     if (!to) {
-      setError('Enter an email address.');
-      return;
+      to = (window.prompt('Email credentials to which address?') ?? '').trim();
+      if (!to) return;
     }
     if (isUndeliverable(to)) {
       setError('That address cannot receive mail (.invalid).');
       return;
     }
-    const body: { to: string; password?: string; note?: string } = { to };
-    if (includePassword && plaintext) body.password = plaintext;
-    if (noteInput.trim()) body.note = noteInput.trim();
+    const body: { to: string; password?: string } = { to };
+    if (passwordInput) body.password = passwordInput;
     const result = await run(() => postEmail(userId, body));
     if (!result) return;
     if (result.sent) {
       showToast(`Credentials emailed to ${to}`, 'success');
-      // The password has been delivered; it is no longer needed here.
-      setPlaintext(null);
-      setEmailOpen(false);
+      // Delivered; drop the plaintext.
+      setPasswordInput('');
+      setSavedPlaintext(null);
     } else {
       showToast(`Email not sent: ${result.reason}`, 'info');
     }
   }
+
+  const loading = !state;
 
   return (
     <section data-testid="credentials-card" style={cardStyle}>
@@ -246,232 +209,92 @@ export default function UserCredentialsCard({ userId, userName }: Props) {
         </div>
       )}
 
-      {/* Username ----------------------------------------------------------- */}
-      <div style={rowStyle}>
-        <label htmlFor="credentials-username" style={labelTextStyle}>
-          Username
-        </label>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <input
-            id="credentials-username"
-            type="text"
-            autoComplete="off"
-            value={usernameInput}
-            placeholder={state ? 'not set' : 'Loading…'}
-            disabled={busy || !state}
-            onChange={(e) => {
-              setUsernameTouched(true);
-              setUsernameInput(e.target.value);
-            }}
-            style={{ ...inputStyle, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}
-          />
-          <button
-            type="button"
-            onClick={saveUsername}
-            disabled={busy || !state || usernameInput.trim() === (state?.username ?? '')}
-            style={smallButtonStyle('primary', busy)}
-          >
-            Save username
-          </button>
-        </div>
-        <div style={hintStyle}>
-          Laptop login rules: 3–32 lowercase letters, digits and dashes, starting with a letter or digit.
-        </div>
-      </div>
-
-      {/* Password ----------------------------------------------------------- */}
-      <div style={rowStyle}>
-        <div style={labelTextStyle}>Password</div>
-        <div style={{ fontSize: 13, color: '#475569', marginBottom: 8 }}>
-          {state ? (state.hasPassword ? 'A password is set.' : 'No password set.') : 'Loading…'}
-        </div>
-
-        {plaintext && (
-          <div data-testid="credentials-plaintext" style={plaintextBoxStyle}>
-            <div style={{ fontSize: 12, color: '#92400e', marginBottom: 6 }}>
-              Shown once. Copy it or email it now — it is cleared when you email it, hide it, or leave this page.
-            </div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <code style={plaintextCodeStyle}>{plaintext}</code>
-              <button type="button" onClick={copyPlaintext} style={copyBtnStyle}>
-                {copied ? 'Copied!' : 'Copy'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setPlaintext(null)}
-                style={copyBtnStyle}
-                aria-label="Hide password"
-              >
-                Hide
-              </button>
-            </div>
-          </div>
-        )}
-
-        {showSetPassword ? (
-          <div>
-            <div style={formGridStyle}>
-              <label style={labelStyle}>
-                <span style={labelTextStyle}>New password</span>
-                <input
-                  type="text"
-                  autoComplete="off"
-                  value={passwordInput}
-                  onChange={(e) => setPasswordInput(e.target.value)}
-                  style={inputStyle}
-                  aria-label="New password"
-                />
-              </label>
-              <label style={labelStyle}>
-                <span style={labelTextStyle}>Confirm password</span>
-                <input
-                  type="text"
-                  autoComplete="off"
-                  value={confirmInput}
-                  onChange={(e) => setConfirmInput(e.target.value)}
-                  style={inputStyle}
-                  aria-label="Confirm password"
-                />
-              </label>
-            </div>
-            <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-              <button type="button" onClick={savePassword} disabled={busy} style={smallButtonStyle('primary', busy)}>
-                Save password
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowSetPassword(false);
-                  setPasswordInput('');
-                  setConfirmInput('');
-                }}
-                disabled={busy}
-                style={smallButtonStyle('neutral', busy)}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              onClick={() => setShowSetPassword(true)}
-              disabled={busy || !state}
-              style={smallButtonStyle('neutral', busy)}
-            >
-              Set password
-            </button>
-            <button
-              type="button"
-              onClick={generatePassword}
-              disabled={busy || !state}
-              style={smallButtonStyle('neutral', busy)}
-            >
-              Generate password
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Email -------------------------------------------------------------- */}
-      <div style={{ ...rowStyle, marginBottom: 0 }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <input
+          id="credentials-username"
+          type="text"
+          autoComplete="off"
+          aria-label="Username"
+          value={usernameInput}
+          placeholder={loading ? 'Loading…' : 'username'}
+          disabled={busy || loading}
+          onChange={(e) => {
+            setUsernameTouched(true);
+            setUsernameInput(e.target.value);
+          }}
+          style={{ ...inputStyle, fontFamily: monoFont }}
+        />
+        <input
+          type="text"
+          autoComplete="off"
+          aria-label="Password"
+          value={passwordInput}
+          placeholder={loading ? '' : state.hasPassword ? 'password (unchanged)' : 'no password'}
+          disabled={busy || loading}
+          onChange={(e) => setPasswordInput(e.target.value)}
+          style={{ ...inputStyle, fontFamily: monoFont }}
+        />
         <button
           type="button"
-          onClick={openEmailDialog}
-          disabled={busy || !state}
-          style={smallButtonStyle('primary', busy)}
+          onClick={onGenerate}
+          disabled={busy || loading}
+          style={tinyButtonStyle(busy || loading)}
         >
-          Email credentials…
+          Generate
+        </button>
+        <button
+          type="button"
+          onClick={onSave}
+          disabled={busy || loading || (!usernameChanged && !passwordChanged)}
+          style={buttonStyle('neutral', busy || loading || (!usernameChanged && !passwordChanged))}
+        >
+          Save
+        </button>
+        <button
+          type="button"
+          onClick={onSaveAndEmail}
+          disabled={busy || loading}
+          style={buttonStyle('primary', busy || loading)}
+        >
+          Save and email credentials
         </button>
       </div>
-
-      {emailOpen && (
-        <div style={overlayStyle} role="dialog" aria-modal="true" aria-labelledby="credentials-email-title">
-          <div style={modalStyle}>
-            <h3 id="credentials-email-title" style={{ margin: '0 0 10px', fontSize: 16 }}>
-              Email credentials to {name}
-            </h3>
-            <div style={{ fontSize: 13, color: '#475569', marginBottom: 12 }}>
-              Sends "Your League account" with the username
-              {plaintext ? ', optionally the password just set,' : ''} and where to sign in.
-            </div>
-
-            <label style={labelStyle}>
-              <span style={labelTextStyle}>To</span>
-              <input
-                type="email"
-                value={toInput}
-                onChange={(e) => setToInput(e.target.value)}
-                placeholder="student or parent address"
-                style={inputStyle}
-                aria-label="To"
-              />
-            </label>
-
-            <label style={{ ...checkboxLabelStyle, opacity: plaintext ? 1 : 0.6 }}>
-              <input
-                type="checkbox"
-                checked={includePassword && plaintext !== null}
-                disabled={plaintext === null}
-                onChange={(e) => setIncludePassword(e.target.checked)}
-              />
-              <span>
-                Include the password I just set
-                {plaintext === null && (
-                  <span style={{ color: '#64748b' }}> (set or generate one first)</span>
-                )}
-              </span>
-            </label>
-
-            <label style={labelStyle}>
-              <span style={labelTextStyle}>Note (optional)</span>
-              <textarea
-                value={noteInput}
-                onChange={(e) => setNoteInput(e.target.value)}
-                rows={3}
-                style={{ ...inputStyle, resize: 'vertical' }}
-                aria-label="Note"
-              />
-            </label>
-
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
-              <button
-                type="button"
-                onClick={() => setEmailOpen(false)}
-                disabled={busy}
-                style={smallButtonStyle('neutral', busy)}
-              >
-                Cancel
-              </button>
-              <button type="button" onClick={sendEmail} disabled={busy} style={smallButtonStyle('primary', busy)}>
-                Send
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </section>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Styles (mirrors UserLlmProxyCard / UserDetailPanel)
+// Styles
 // ---------------------------------------------------------------------------
 
-function smallButtonStyle(variant: 'primary' | 'neutral', disabled = false): React.CSSProperties {
+const monoFont = 'ui-monospace, SFMono-Regular, Menlo, monospace';
+
+function buttonStyle(variant: 'primary' | 'neutral', disabled = false): React.CSSProperties {
   const palette =
     variant === 'primary'
-      ? { bg: '#2563eb', fg: '#fff', border: 'none' }
+      ? { bg: '#2563eb', fg: '#fff', border: '1px solid #2563eb' }
       : { bg: '#f1f5f9', fg: '#0f172a', border: '1px solid #cbd5e1' };
   return {
-    padding: '7px 14px',
+    padding: '6px 12px',
     background: palette.bg,
     color: palette.fg,
     border: palette.border,
     borderRadius: 6,
     fontWeight: 600,
     fontSize: 13,
+    cursor: disabled ? 'not-allowed' : 'pointer',
+    opacity: disabled ? 0.5 : 1,
+  };
+}
+
+function tinyButtonStyle(disabled = false): React.CSSProperties {
+  return {
+    padding: '3px 8px',
+    background: '#fff',
+    color: '#334155',
+    border: '1px solid #cbd5e1',
+    borderRadius: 4,
+    fontSize: 12,
     cursor: disabled ? 'not-allowed' : 'pointer',
     opacity: disabled ? 0.5 : 1,
   };
@@ -495,8 +318,6 @@ const cardTitleStyle: React.CSSProperties = {
   letterSpacing: '0.05em',
 };
 
-const rowStyle: React.CSSProperties = { marginBottom: 16 };
-
 const errorStyle: React.CSSProperties = {
   fontSize: 13,
   color: '#991b1b',
@@ -507,88 +328,12 @@ const errorStyle: React.CSSProperties = {
   marginBottom: 10,
 };
 
-const hintStyle: React.CSSProperties = { fontSize: 12, color: '#94a3b8', marginTop: 6 };
-
-const formGridStyle: React.CSSProperties = {
-  display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-  gap: 12,
-};
-
-const labelStyle: React.CSSProperties = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 4,
-  marginBottom: 10,
-};
-
-const labelTextStyle: React.CSSProperties = {
-  display: 'block',
-  fontSize: 12,
-  color: '#64748b',
-  fontWeight: 600,
-  marginBottom: 4,
-};
-
-const checkboxLabelStyle: React.CSSProperties = {
-  display: 'flex',
-  gap: 8,
-  alignItems: 'center',
-  fontSize: 13,
-  margin: '4px 0 12px',
-};
-
 const inputStyle: React.CSSProperties = {
   padding: '6px 10px',
   fontSize: 13,
   border: '1px solid #cbd5e1',
   borderRadius: 6,
   background: '#fff',
-  minWidth: 220,
+  width: 200,
   boxSizing: 'border-box',
-};
-
-const plaintextBoxStyle: React.CSSProperties = {
-  background: '#fef3c7',
-  border: '1px solid #fcd34d',
-  borderRadius: 6,
-  padding: '10px 12px',
-  marginBottom: 10,
-};
-
-const plaintextCodeStyle: React.CSSProperties = {
-  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-  fontSize: 15,
-  padding: '4px 8px',
-  background: '#fff',
-  borderRadius: 4,
-  userSelect: 'all',
-};
-
-const copyBtnStyle: React.CSSProperties = {
-  fontSize: 12,
-  padding: '3px 10px',
-  border: '1px solid #cbd5e1',
-  borderRadius: 4,
-  background: '#f8fafc',
-  cursor: 'pointer',
-};
-
-const overlayStyle: React.CSSProperties = {
-  position: 'fixed',
-  inset: 0,
-  background: 'rgba(0, 0, 0, 0.45)',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  zIndex: 9000,
-};
-
-const modalStyle: React.CSSProperties = {
-  background: '#fff',
-  borderRadius: 8,
-  padding: 20,
-  boxShadow: '0 10px 25px rgba(0, 0, 0, 0.25)',
-  maxWidth: 460,
-  width: '92%',
 };

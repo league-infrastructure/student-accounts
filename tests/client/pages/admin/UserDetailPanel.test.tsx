@@ -9,8 +9,8 @@
  *  - Admin user → no lifecycle buttons
  *  - Create League Account button POSTs to correct URL and re-fetches user detail on success
  *  - Create League Account: 422-style error shows inline error message near button
- *  - Provision Claude Seat button shown for student, hidden for staff/admin
- *  - Suspend / Remove buttons shown for student accounts, hidden for staff/admin
+ *  - Identity lines (Google / GitHub / League) under the name
+ *  - Claude, External Google and Student account cards are gone
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -187,22 +187,45 @@ describe('UserDetailPanel', () => {
   });
 
   // --------------------------------------------------------------------------
-  // Role gating: lifecycle buttons hidden for staff/admin
+  // Identity lines and removed cards
   // --------------------------------------------------------------------------
 
-  describe('role gating on lifecycle buttons', () => {
-    it('student with Claude account shows Disable Claude and Delete Claude buttons', async () => {
+  describe('identity lines', () => {
+    it('shows Google email, GitHub username and League username/student email under the name', async () => {
+      const user = {
+        ...makeUser({
+          externalAccounts: [
+            { ...ACTIVE_WORKSPACE_ACCOUNT, externalId: 'tstudent@students.jointheleague.org' },
+          ],
+        }),
+        username: 'tstudent',
+        logins: [
+          { id: 10, provider: 'google', providerUserId: 'g1', providerEmail: 'student@gmail.com', providerUsername: null, createdAt: '' },
+          { id: 11, provider: 'github', providerUserId: 'gh1', providerEmail: null, providerUsername: 'octostudent', createdAt: '' },
+        ],
+      };
+      renderPanel(123, userDetailFetch(user as any));
+
+      await waitFor(() => expect(screen.getByText('student@gmail.com')).toBeInTheDocument());
+      expect(screen.getByAltText('Google')).toBeInTheDocument();
+      expect(screen.getByText('octostudent')).toBeInTheDocument();
+      expect(screen.getByAltText('GitHub')).toBeInTheDocument();
+      expect(screen.getByText('tstudent')).toBeInTheDocument();
+      expect(screen.getByText('tstudent@students.jointheleague.org')).toBeInTheDocument();
+      // Primary email is not covered by any identity line, so it is shown too.
+      expect(screen.getByText('student@example.com')).toBeInTheDocument();
+    });
+
+    it('no longer renders the Claude, External Google or Student account cards', async () => {
       const user = makeUser({
-        role: 'student',
-        cohort: { id: 1, name: 'Spring 2025' },
         externalAccounts: [ACTIVE_WORKSPACE_ACCOUNT, ACTIVE_CLAUDE_ACCOUNT],
       });
       renderPanel(123, userDetailFetch(user));
 
-      await waitFor(() => {
-        expect(screen.getByRole('button', { name: /disable claude/i })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /delete claude/i })).toBeInTheDocument();
-      });
+      await waitFor(() => expect(screen.getByText('Test Student')).toBeInTheDocument());
+      expect(screen.queryByRole('button', { name: /claude/i })).not.toBeInTheDocument();
+      expect(screen.queryByText('External Google')).not.toBeInTheDocument();
+      expect(screen.queryByText('Student account')).not.toBeInTheDocument();
     });
   });
 });

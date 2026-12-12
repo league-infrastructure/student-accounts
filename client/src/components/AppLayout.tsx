@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { NavLink, Navigate, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../context/AuthContext';
@@ -63,13 +63,8 @@ type SidebarItem = SidebarLinkItem | SidebarGroupItem;
  * isAdminSection morph branch has been removed.
  */
 const SIDEBAR_NAV: SidebarItem[] = [
-  // --- Always-on for authenticated users ---
-  {
-    kind: 'link',
-    to: '/account',
-    label: 'Account',
-  },
-  // --- Dashboard (admin only) — second item for admins ---
+  // Account lives on the user area at the bottom of the sidebar (click
+  // your name), not in this list.
   {
     kind: 'link',
     to: '/',
@@ -79,13 +74,25 @@ const SIDEBAR_NAV: SidebarItem[] = [
   },
   {
     kind: 'link',
+    to: '/admin/users',
+    label: 'Users',
+    gate: (role) => hasAdminAccess(role),
+  },
+  {
+    kind: 'link',
+    to: '/groups',
+    label: 'Groups',
+    gate: (role) => hasAdminAccess(role),
+  },
+  {
+    kind: 'link',
     to: '/oauth-clients',
     label: 'OAuth Clients',
-    // Staff/admin always see it. Other roles see it only when their
-    // user record has allowsOauthClient (granted via the group member
-    // grid in sprint 027).
+    // Admins reach it under Admin. Staff, and users whose record has
+    // allowsOauthClient (granted via the group member grid), see it here.
     gate: (role, account) =>
-      hasStaffAccess(role) || account?.profile.allowsOauthClient === true,
+      !hasAdminAccess(role) &&
+      (hasStaffAccess(role) || account?.profile.allowsOauthClient === true),
   },
 
   // --- Entitlement-gated items (require account data) ---
@@ -100,40 +107,22 @@ const SIDEBAR_NAV: SidebarItem[] = [
     kind: 'link',
     to: '/llm-proxy',
     label: 'LLM Proxy',
-    // Mirror the OAuth Clients gate: visible when the permission flag
-    // is on OR when the user is grandfathered with an active token.
+    // Visible when the permission flag is on OR when the user is
+    // grandfathered with an active token.
     gate: (_role, account) =>
       account?.profile.allowsLlmProxy === true ||
       account?.profile.llmProxyEnabled === true,
-  },
-
-  // --- User Management group (admin only) ---
-  {
-    kind: 'group',
-    label: 'User Management',
-    defaultTo: '/admin/users',
-    gate: hasAdminAccess,
-    children: [
-      { to: '/admin/users', label: 'User Management' },
-      { to: '/groups', label: 'Groups' },
-    ],
-  },
-
-  // --- Admin-only flat items ---
-  {
-    kind: 'link',
-    to: '/sync',
-    label: 'Sync',
-    gate: (role) => hasAdminAccess(role),
   },
 
   // --- Admin ops group ---
   {
     kind: 'group',
     label: 'Admin',
-    defaultTo: '/admin/audit-log',
+    defaultTo: '/oauth-clients',
     gate: hasAdminAccess,
     children: [
+      { to: '/oauth-clients', label: 'OAuth Clients' },
+      { to: '/sync', label: 'Sync' },
       { to: '/admin/audit-log', label: 'Audit Log' },
       { to: '/admin/env', label: 'Environment' },
       { to: '/admin/db', label: 'Database' },
@@ -147,6 +136,16 @@ const SIDEBAR_NAV: SidebarItem[] = [
 ];
 
 const BOTTOM_NAV = [{ to: '/about', label: 'About' }];
+
+/** Make a <button> look like a sidebar NavLink. */
+const bottomButtonReset: React.CSSProperties = {
+  width: '100%',
+  textAlign: 'left',
+  border: 'none',
+  background: 'transparent',
+  cursor: 'pointer',
+  font: 'inherit',
+};
 
 /* ------------------------------------------------------------------ */
 /*  Styles                                                             */
@@ -307,31 +306,6 @@ const styles = {
       color: fg,
     }),
 
-  dropdown: {
-    position: 'absolute' as const,
-    top: '100%',
-    right: 0,
-    marginTop: 4,
-    background: '#fff',
-    border: '1px solid #e2e8f0',
-    borderRadius: 6,
-    boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
-    minWidth: 140,
-    zIndex: 200,
-    overflow: 'hidden',
-  } as const,
-
-  dropdownItem: {
-    display: 'block',
-    width: '100%',
-    padding: '8px 14px',
-    background: 'none',
-    border: 'none',
-    textAlign: 'left' as const,
-    fontSize: 14,
-    cursor: 'pointer',
-    color: '#333',
-  } as const,
 
   content: {
     flex: 1,
@@ -372,19 +346,6 @@ const styles = {
     whiteSpace: 'nowrap' as const,
   } as const,
 
-  sidebarDropdown: {
-    position: 'absolute' as const,
-    bottom: '100%',
-    left: 8,
-    right: 8,
-    marginBottom: 4,
-    background: '#fff',
-    border: '1px solid #e2e8f0',
-    borderRadius: 6,
-    boxShadow: '0 -4px 12px rgba(0,0,0,0.2)',
-    zIndex: 200,
-    overflow: 'hidden',
-  } as const,
 };
 
 /* ------------------------------------------------------------------ */
@@ -420,11 +381,9 @@ export default function AppLayout() {
   const isMobile = useIsMobile();
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [dropdownOpen, setDropdownOpen] = useState(false);
   const [appName, setAppName] = useState(import.meta.env.VITE_APP_NAME ?? 'Template App');
   // Per-group expand/collapse state, keyed by group label.
   const [groupExpanded, setGroupExpanded] = useState<Record<string, boolean>>({});
-  const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Fetch app name from health endpoint
   useEffect(() => {
@@ -439,17 +398,6 @@ export default function AppLayout() {
   useEffect(() => {
     document.title = appName;
   }, [appName]);
-
-  // Close dropdown on outside click
-  useEffect(() => {
-    function handleClick(e: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setDropdownOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
-  }, []);
 
   // Fetch account data for entitlement gates (Claude Code / LLM Proxy).
   // Uses the same ['account'] cache key as Account.tsx to avoid double fetches.
@@ -488,13 +436,11 @@ export default function AppLayout() {
   }
 
   async function handleLogout() {
-    setDropdownOpen(false);
     await logout();
     navigate('/login');
   }
 
   async function handleStopImpersonating() {
-    setDropdownOpen(false);
     await fetch('/api/admin/stop-impersonating', { method: 'POST' });
     window.location.reload();
   }
@@ -529,14 +475,10 @@ export default function AppLayout() {
       {/* Main nav */}
       <div style={{ flex: 1, overflowY: 'auto', paddingTop: 8 }}>
         {SIDEBAR_NAV.map((item) => {
-          // Pending-approval users see only the Account link in the sidebar.
-          // Everything else (services, admin pages, etc.) is hidden until an
-          // admin approves their account. The user-menu dropdown still
-          // provides Account + Log out access.
+          // Pending-approval users see no nav items until an admin approves
+          // them; the user area (Account) and Log out stay available.
           const pending = accountData?.profile.approvalStatus === 'pending';
-          if (pending && (item.kind !== 'link' || item.to !== '/account')) {
-            return null;
-          }
+          if (pending) return null;
 
           if (item.kind === 'link') {
             // Apply gate if present
@@ -600,11 +542,12 @@ export default function AppLayout() {
         })}
       </div>
 
-      {/* User area */}
-      <div
-        ref={dropdownRef}
-        style={styles.sidebarUserArea}
-        onClick={() => setDropdownOpen((v) => !v)}
+      {/* User area — click to open your account */}
+      <NavLink
+        to="/account"
+        onClick={closeSidebarIfMobile}
+        style={{ ...styles.sidebarUserArea, textDecoration: 'none' }}
+        title="My account"
       >
         {user.avatarUrl ? (
           <img src={user.avatarUrl} alt={displayName} style={styles.avatar} />
@@ -615,48 +558,29 @@ export default function AppLayout() {
         <span style={styles.roleBadge(badge.background, badge.color)}>
           {roleShortLabel(role)}
         </span>
+      </NavLink>
 
-        {dropdownOpen && (
-          <div style={styles.sidebarDropdown}>
-            <button
-              style={styles.dropdownItem}
-              onClick={(e) => {
-                e.stopPropagation();
-                setDropdownOpen(false);
-                navigate('/account');
-              }}
-            >
-              Account
-            </button>
-            {user.impersonating ? (
-              <button
-                style={{ ...styles.dropdownItem, borderTop: '1px solid #e2e8f0', color: '#92400e' }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void handleStopImpersonating();
-                }}
-              >
-                Stop impersonating
-              </button>
-            ) : (
-              <button
-                style={{ ...styles.dropdownItem, borderTop: '1px solid #e2e8f0' }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void handleLogout();
-                }}
-              >
-                Log out
-              </button>
-            )}
-          </div>
+      {/* Bottom nav: Log out (or Stop impersonating), then About */}
+      <div style={{ borderTop: '1px solid #2a2a4e', paddingTop: 4, paddingBottom: 8 }}>
+        {user.impersonating ? (
+          <button
+            type="button"
+            style={{ ...styles.navLink(false), ...bottomButtonReset, color: '#fbbf24' }}
+            onClick={() => void handleStopImpersonating()}
+          >
+            Stop impersonating
+          </button>
+        ) : (
+          <button
+            type="button"
+            style={{ ...styles.navLink(false), ...bottomButtonReset }}
+            onClick={() => void handleLogout()}
+          >
+            Log out
+          </button>
         )}
-      </div>
-
-      {/* Bottom nav — hidden for pending-approval users */}
-      {accountData?.profile.approvalStatus !== 'pending' && (
-        <div style={{ borderTop: '1px solid #2a2a4e', paddingTop: 4, paddingBottom: 8 }}>
-          {BOTTOM_NAV.map((item) => (
+        {accountData?.profile.approvalStatus !== 'pending' &&
+          BOTTOM_NAV.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
@@ -666,8 +590,7 @@ export default function AppLayout() {
               {item.label}
             </NavLink>
           ))}
-        </div>
-      )}
+      </div>
     </nav>
   );
 
