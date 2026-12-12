@@ -426,19 +426,6 @@ function Kv({ k, v }: { k: string; v: React.ReactNode }) {
   );
 }
 
-function StatusPill({ status }: { status: string }) {
-  const c =
-    status === 'active' ? { bg: '#d1fae5', fg: '#065f46' }
-    : status === 'pending' ? { bg: '#fef3c7', fg: '#92400e' }
-    : status === 'suspended' ? { bg: '#fed7aa', fg: '#9a3412' }
-    : { bg: '#e2e8f0', fg: '#475569' };
-  return (
-    <span style={{ fontSize: 11, padding: '2px 8px', background: c.bg, color: c.fg, borderRadius: 999, fontWeight: 600 }}>
-      {status}
-    </span>
-  );
-}
-
 type ButtonVariant = 'primary' | 'warning' | 'danger';
 
 function ActionButton({
