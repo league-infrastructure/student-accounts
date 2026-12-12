@@ -207,7 +207,10 @@ export default function UserCredentialsCard({ userId }: Props) {
 
   return (
     <section data-testid="credentials-card" style={cardStyle}>
-      <h2 style={cardTitleStyle}>Credentials</h2>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 10 }}>
+        <h2 style={{ ...cardTitleStyle, margin: 0 }}>Credentials</h2>
+        <span style={{ fontSize: 12, color: '#64748b' }}>Credentials used for League Ubuntu accounts.</span>
+      </div>
 
       {(error || queryError) && (
         <div role="alert" style={errorStyle}>
