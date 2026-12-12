@@ -2,7 +2,7 @@
  * UserDetailPanel — admin detail view for a single user.
  *
  * Layout (top-down):
- *   1. Identity card — display name, role, and one line per identity:
+ *   1. Identity card — display name, role selector, and one line per identity:
  *      Google email(s), GitHub username(s), laptop username, League
  *      student email (with a Create button for students who lack one).
  *   2. Credentials card — username + password on one row.
@@ -20,6 +20,7 @@ import UserLlmProxyCard from './UserLlmProxyCard';
 import UserCredentialsCard from './UserCredentialsCard';
 import UserLaptopCard from './UserLaptopCard';
 import MergeWithDialog from './MergeWithDialog';
+import { useAuth } from '../../context/AuthContext';
 import { isStudentLeagueEmail } from '../../lib/email-domain';
 
 // ---------------------------------------------------------------------------
@@ -88,6 +89,20 @@ async function fetchUserDetail(id: string): Promise<UserDetail> {
   return res.json();
 }
 
+type Role = 'student' | 'staff' | 'admin';
+
+async function putRole(userId: number, role: Role): Promise<void> {
+  const res = await fetch(`/api/admin/users/${userId}`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ role }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error((body as { error?: string }).error ?? `HTTP ${res.status}`);
+  }
+}
+
 async function apiPost(path: string): Promise<any> {
   const res = await fetch(path, { method: 'POST' });
   const body = await res.json().catch(() => ({}));
@@ -105,6 +120,7 @@ export default function UserDetailPanel() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { user: currentUser } = useAuth();
 
   const numericId = id ? parseInt(id, 10) : NaN;
   const userQuery = useQuery<UserDetail>({
@@ -160,6 +176,17 @@ export default function UserDetailPanel() {
     );
   }
 
+  async function changeRole(next: Role) {
+    if (!user) return;
+    const name = prettifyNameFromUser();
+    const confirmMsg = {
+      admin: `Make ${name} an admin?\n\nAdmins can see and change every user and all settings.`,
+      staff: `Make ${name} staff?`,
+      student: `Change ${name} to a student? They will lose staff and admin access.`,
+    }[next];
+    await run(() => putRole(user.id, next), confirmMsg);
+  }
+
   async function deprovision() {
     if (!user) return;
     const eligible = user.externalAccounts.filter(
@@ -190,6 +217,7 @@ export default function UserDetailPanel() {
 
   const role = (user.role ?? '').toLowerCase();
   const isStudent = role === 'student';
+  const isOwnAccount = currentUser?.id === user.id;
   const identities = identityLines(user);
   const hasLeagueAccount = user.externalAccounts.some(
     (a) => a.type === 'workspace' && a.status !== 'removed',
@@ -202,7 +230,7 @@ export default function UserDetailPanel() {
 
   return (
     <div style={pageStyle}>
-      <button style={backButtonStyle} onClick={() => navigate('/users')}>
+      <button style={backButtonStyle} onClick={() => navigate('/admin/users')}>
         ← Back to Users
       </button>
 
@@ -224,7 +252,18 @@ export default function UserDetailPanel() {
       <section style={cardStyle}>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
           <h1 style={{ margin: 0, fontSize: 22 }}>{prettifyNameFromUser()}</h1>
-          <span style={roleBadgeStyle(role)}>{role || 'student'}</span>
+          <select
+            aria-label="Role"
+            value={role || 'student'}
+            disabled={busy || isOwnAccount}
+            title={isOwnAccount ? 'You cannot change your own role.' : 'Change role'}
+            onChange={(e) => void changeRole(e.target.value as Role)}
+            style={{ ...roleBadgeStyle(role), border: '1px solid #cbd5e1', cursor: isOwnAccount ? 'not-allowed' : 'pointer' }}
+          >
+            <option value="student">Student</option>
+            <option value="staff">Staff</option>
+            <option value="admin">Admin</option>
+          </select>
           {user.cohort && (
             <span style={{ color: '#64748b', fontSize: 13 }}>· cohort: {user.cohort.name}</span>
           )}

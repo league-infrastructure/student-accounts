@@ -615,6 +615,7 @@ export class UserService {
 /** Map legacy USER/ADMIN role strings to domain enum values. */
 function mapRole(role: string | undefined): 'student' | 'staff' | 'admin' {
   if (role === 'ADMIN') return 'admin';
+  if (role === 'STAFF') return 'staff';
   if (role === 'USER') return 'student';
   if (role === 'admin' || role === 'staff' || role === 'student') return role;
   return 'student';

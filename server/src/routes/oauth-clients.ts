@@ -12,6 +12,7 @@
  *  DELETE /oauth-clients/:id            — soft-delete (sets disabled_at); returns 204
  */
 
+import { currentRole } from '../middleware/requireRole.js';
 import { Router } from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import { requireAuth } from '../middleware/requireAuth.js';
@@ -26,7 +27,7 @@ export const oauthClientsRouter = Router();
 function actorContext(req: Request): ActorContext {
   return {
     actorUserId: (req.session as any).userId as number,
-    actorRole: (req.session as any).role as string,
+    actorRole: currentRole(req) as string,
   };
 }
 

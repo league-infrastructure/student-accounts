@@ -179,16 +179,12 @@ describe('Admin user management API', () => {
     expect(updated!.role).toBe('admin');
   });
 
-  it('DELETE /api/admin/users/:id soft-deletes a user', async () => {
+  it('DELETE /api/admin/users/:id permanently deletes a user', async () => {
     const user = await findUserByEmail('newuser@example.com');
     const res = await adminAgent.delete(`/api/admin/users/${user!.id}`);
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
-
-    // Verify soft-deleted in DB (row still exists, is_active=false)
-    const softDeleted = await findUserById(user!.id);
-    expect(softDeleted).not.toBeNull();
-    expect((softDeleted as any).is_active).toBe(false);
+    expect(await findUserById(user!.id)).toBeNull();
   });
 
   it('DELETE /api/admin/users/:id returns 404 for non-existent user', async () => {

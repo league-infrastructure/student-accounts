@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
@@ -83,6 +83,7 @@ function App() {
                 <Route path="/" element={<Dashboard />} />
                 <Route path="/groups" element={<Groups />} />
                 <Route path="/groups/:id" element={<GroupDetailPanel />} />
+                <Route path="/users" element={<Navigate to="/admin/users" replace />} />
                 <Route path="/users/:id" element={<UserDetailPanel />} />
                 <Route path="/sync" element={<SyncPanel />} />
                 <Route path="/merge-queue" element={<MergeQueuePanel />} />

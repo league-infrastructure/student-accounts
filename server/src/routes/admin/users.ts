@@ -3,6 +3,7 @@ import { prisma } from '../../services/prisma.js';
 import { requireAuth } from '../../middleware/requireAuth.js';
 import { AppError } from '../../errors.js';
 import { adminBus, userBus } from '../../services/change-bus.js';
+import { isInStaffOu, leagueGoogleEmail } from '../../services/auth/staff-role.js';
 import { provisionUserIfNeeded } from '../../services/group.service.js';
 import { LLM_PROXY_DEFAULT_TOKEN_LIMIT } from '../../services/llm-proxy-token.service.js';
 
@@ -150,11 +151,14 @@ adminUsersRouter.put('/users/:id', async (req, res, next) => {
     // Admin-role guards — only fire when the caller is about to demote
     // somebody from admin. Role values are normalized server-side by
     // mapRole; we mirror that normalization here for the check.
+    let roleChange: { from: string; to: 'admin' | 'staff' | 'student'; outsideStaffOu: boolean } | null = null;
     if (role !== undefined) {
       const normalized = normalizeRoleInput(role);
+      if (normalized === null) return res.status(400).json({ error: 'Invalid role' });
+      const target = await prisma.user.findUnique({ where: { id }, include: { logins: true } });
+      if (!target) return res.status(404).json({ error: 'User not found' });
       if (normalized !== 'admin') {
-        const target = await prisma.user.findUnique({ where: { id } });
-        if (target?.role === 'admin') {
+        if (target.role === 'admin') {
           // Self-demote guard: mirrors the delete-user flow.
           if (id === actorId) {
             return res.status(403).json({ error: 'Cannot demote your own account' });
@@ -169,9 +173,37 @@ adminUsersRouter.put('/users/:id', async (req, res, next) => {
           }
         }
       }
+      if (target.role !== normalized) {
+        // Staff normally follows the Google staff OU. Record when this is an
+        // exception, so sign-in and the staff sync leave it alone.
+        let outsideStaffOu = false;
+        if (normalized === 'staff') {
+          const leagueEmail = leagueGoogleEmail(target.logins);
+          outsideStaffOu =
+            leagueEmail === null || (await isInStaffOu(req.services.googleClient, leagueEmail)) === false;
+        }
+        roleChange = { from: target.role, to: normalized, outsideStaffOu };
+      }
     }
 
     const user = await req.services.users.update(id, { email, displayName, role });
+    if (roleChange) {
+      await prisma.auditEvent.create({
+        data: {
+          action: 'role_changed',
+          actor_user_id: actorId,
+          target_user_id: id,
+          target_entity_type: 'User',
+          target_entity_id: String(id),
+          details: {
+            previous_role: roleChange.from,
+            new_role: roleChange.to,
+            reason: 'admin',
+            outside_staff_ou: roleChange.outsideStaffOu,
+          },
+        },
+      });
+    }
     adminBus.notify('users');
     userBus.notifyUser(id);
     // A new display name belongs in the laptop roster entry too; never throws.
@@ -191,11 +223,12 @@ adminUsersRouter.put('/users/:id', async (req, res, next) => {
  * service's private helper; the update call still runs the real
  * mapRole for persistence.
  */
-function normalizeRoleInput(role: string): 'admin' | 'staff' | 'student' {
+function normalizeRoleInput(role: unknown): 'admin' | 'staff' | 'student' | null {
   if (role === 'ADMIN') return 'admin';
+  if (role === 'STAFF') return 'staff';
   if (role === 'USER') return 'student';
   if (role === 'admin' || role === 'staff' || role === 'student') return role;
-  return 'student';
+  return null;
 }
 
 // DELETE /admin/users/:id - permanently delete a user.
@@ -396,7 +429,7 @@ adminUsersRouter.post('/users/:id/approve', async (req, res, next) => {
     const provisionWorkspace = body.provisionWorkspace === true;
     const grantLlmProxy = body.grantLlmProxy === true;
 
-    const user = await prisma.user.findUnique({ where: { id } });
+    const user = await prisma.user.findUnique({ where: { id }, include: { logins: true } });
     if (!user) return res.status(404).json({ error: 'User not found' });
     if (user.approval_status === 'approved') {
       return res.status(409).json({ error: 'User is already approved' });
@@ -414,6 +447,25 @@ adminUsersRouter.post('/users/:id/approve', async (req, res, next) => {
         },
       });
     });
+
+    // Someone in the Google staff OU is staff, even if their sign-in never got
+    // as far as the OU check. Fail-soft: the next sign-in checks again.
+    const leagueEmail = user.role === 'student' ? leagueGoogleEmail(user.logins) : null;
+    if (leagueEmail && (await isInStaffOu(req.services.googleClient, leagueEmail)) === true) {
+      await prisma.$transaction(async (tx: any) => {
+        await tx.user.update({ where: { id }, data: { role: 'staff' } });
+        await tx.auditEvent.create({
+          data: {
+            action: 'role_changed',
+            actor_user_id: actorId,
+            target_user_id: id,
+            target_entity_type: 'User',
+            target_entity_id: String(id),
+            details: { previous_role: 'student', new_role: 'staff', reason: 'staff_ou_match' },
+          },
+        });
+      });
+    }
 
     // Optional side actions — fail-soft, each in its own transaction.
     const response: {

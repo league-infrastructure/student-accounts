@@ -30,6 +30,7 @@ import type { LoginService } from '../login.service.js';
 import { AuditService } from '../audit.service.js';
 import { adminBus } from '../change-bus.js';
 import { mergeScan } from './merge-scan.stub.js';
+import { hasManualStaffRole } from './staff-role.js';
 import {
   type GoogleWorkspaceAdminClient,
   type UserGroup,
@@ -501,7 +502,8 @@ export async function signInHandler(
           { email: providerEmail, ouPath, staffOuPath },
           '[sign-in.handler] Step 4: OU does not match staff path'
         );
-        if (user.role === 'staff') {
+        // Keep staff that an admin granted by hand to someone outside the OU.
+        if (user.role === 'staff' && !(await hasManualStaffRole(prisma, user.id))) {
           user = await userService.updateRole(user.id, 'student');
           logger.info(
             { userId: user.id, newRole: 'student' },

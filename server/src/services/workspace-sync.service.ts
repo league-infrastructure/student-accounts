@@ -27,6 +27,7 @@
  *    whose user email was not seen in any OU listing are set to status=removed.
  */
 
+import { hasManualStaffRole } from './auth/staff-role.js';
 import { createLogger } from './logger.js';
 import type { AuditService } from './audit.service.js';
 import type { GoogleWorkspaceAdminClient } from './google-workspace/google-workspace-admin.client.js';
@@ -486,6 +487,8 @@ export class WorkspaceSyncService {
 
     for (const u of candidates) {
       if (seenEmails.has(u.primary_email)) continue;
+      // Made staff by an admin despite being outside the staff OU.
+      if (role === 'staff' && (await hasManualStaffRole(db, u.id))) continue;
       await (db as any).user.update({
         where: { id: u.id },
         data: { is_active: false },

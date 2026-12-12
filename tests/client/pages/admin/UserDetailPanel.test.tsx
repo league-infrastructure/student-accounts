@@ -20,6 +20,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import UserDetailPanel from '../../../../client/src/pages/admin/UserDetailPanel';
 import { ToastProvider } from '../../../../client/src/context/ToastContext';
 
+vi.mock('../../../../client/src/context/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 1, role: 'ADMIN' } }),
+}));
+
 // ---------------------------------------------------------------------------
 // Data factories
 // ---------------------------------------------------------------------------
@@ -96,6 +100,7 @@ function renderPanel(userId: string | number, fetchImpl: (...args: unknown[]) =>
         <ToastProvider>
           <Routes>
             <Route path="/admin/users/:id" element={<UserDetailPanel />} />
+            <Route path="/admin/users" element={<div>Users list</div>} />
           </Routes>
         </ToastProvider>
       </QueryClientProvider>
@@ -194,6 +199,41 @@ describe('UserDetailPanel', () => {
       });
 
       expect(screen.queryByRole('button', { name: /create league account/i })).not.toBeInTheDocument();
+    });
+  });
+
+  it('Back to Users goes to the users list', async () => {
+    renderPanel(123, userDetailFetch(makeUser({})));
+    fireEvent.click(await screen.findByRole('button', { name: /back to users/i }));
+    expect(await screen.findByText('Users list')).toBeInTheDocument();
+  });
+
+  describe('role control', () => {
+    const puts = () =>
+      ((globalThis.fetch as any).mock.calls as [string, RequestInit?][]).filter(([, o]) => o?.method === 'PUT');
+
+    it.each(['staff', 'admin'])('promotes a student to %s after confirming', async (role) => {
+      renderPanel(123, userDetailFetch(makeUser({ role: 'student' })));
+      const select = await screen.findByLabelText('Role');
+      expect(select).toHaveValue('student');
+      fireEvent.change(select, { target: { value: role } });
+      await waitFor(() => expect(puts()).toHaveLength(1));
+      expect(puts()[0][0]).toBe('/api/admin/users/123');
+      expect(JSON.parse(String(puts()[0][1]!.body))).toEqual({ role });
+    });
+
+    it('does nothing when the confirmation is cancelled', async () => {
+      vi.stubGlobal('confirm', vi.fn().mockReturnValue(false));
+      renderPanel(123, userDetailFetch(makeUser({ role: 'student' })));
+      const select = await screen.findByLabelText('Role');
+      fireEvent.change(select, { target: { value: 'admin' } });
+      expect(puts()).toHaveLength(0);
+      expect(select).toHaveValue('student');
+    });
+
+    it('is disabled on your own account', async () => {
+      renderPanel(1, userDetailFetch(makeUser({ id: 1, role: 'admin' })));
+      expect(await screen.findByLabelText('Role')).toBeDisabled();
     });
   });
 
