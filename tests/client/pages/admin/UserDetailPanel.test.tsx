@@ -152,15 +152,26 @@ describe('UserDetailPanel', () => {
       expect(screen.queryByRole('button', { name: /create league account/i })).not.toBeInTheDocument();
     });
 
-    it('hides button when student has no cohort assigned', async () => {
+    it('shows the button for a student with a cohort and POSTs provision-workspace', async () => {
+      const user = makeUser({ role: 'student', cohort: { id: 1, name: 'Spring 2025' }, externalAccounts: [] });
+      const fetchMock = userDetailFetch(user);
+      renderPanel(123, fetchMock);
+
+      const btn = await screen.findByRole('button', { name: /create league account/i });
+      expect(btn).toBeEnabled();
+      fireEvent.click(btn);
+      await waitFor(() => {
+        const calls = (globalThis.fetch as any).mock.calls as [string, RequestInit?][];
+        expect(calls.some(([u, o]) => String(u).includes('/api/admin/users/123/provision-workspace') && o?.method === 'POST')).toBe(true);
+      });
+    });
+
+    it('disables the button when the student has no cohort assigned', async () => {
       const user = makeUser({ role: 'student', cohort: null, externalAccounts: [] });
       renderPanel(123, userDetailFetch(user));
 
-      await waitFor(() => {
-        expect(screen.getByText('Test Student')).toBeInTheDocument();
-      });
-
-      expect(screen.queryByRole('button', { name: /create league account/i })).not.toBeInTheDocument();
+      const btn = await screen.findByRole('button', { name: /create league account/i });
+      expect(btn).toBeDisabled();
     });
 
     it('hides button entirely for staff users', async () => {
@@ -211,6 +222,8 @@ describe('UserDetailPanel', () => {
       expect(screen.getByText('octostudent')).toBeInTheDocument();
       expect(screen.getByAltText('GitHub')).toBeInTheDocument();
       expect(screen.getByText('tstudent')).toBeInTheDocument();
+      expect(screen.getByRole('img', { name: 'Laptop' })).toBeInTheDocument();
+      expect(screen.getByAltText('League')).toBeInTheDocument();
       expect(screen.getByText('tstudent@students.jointheleague.org')).toBeInTheDocument();
       // Primary email is not covered by any identity line, so it is shown too.
       expect(screen.getByText('student@example.com')).toBeInTheDocument();

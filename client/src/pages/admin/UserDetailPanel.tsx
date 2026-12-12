@@ -3,7 +3,8 @@
  *
  * Layout (top-down):
  *   1. Identity card — display name, role, and one line per identity:
- *      Google email(s), GitHub username(s), League username / student email.
+ *      Google email(s), GitHub username(s), laptop username, League
+ *      student email (with a Create button for students who lack one).
  *   2. Credentials card — username + password on one row.
  *   3. Laptop login, Groups, LLM proxy cards.
  *   4. Pike13 (read-only; only shown if linked).
@@ -150,6 +151,15 @@ export default function UserDetailPanel() {
     finally { setBusy(false); }
   }
 
+  async function provisionStudent() {
+    if (!user) return;
+    await run(
+      () => apiPost(`/api/admin/users/${user.id}/provision-workspace`),
+      `Create a @students.jointheleague.org account for ${prettifyNameFromUser()}?\n\n` +
+        `A Google Workspace account will be provisioned in the student's cohort OU.`,
+    );
+  }
+
   async function deprovision() {
     if (!user) return;
     const eligible = user.externalAccounts.filter(
@@ -181,6 +191,10 @@ export default function UserDetailPanel() {
   const role = (user.role ?? '').toLowerCase();
   const isStudent = role === 'student';
   const identities = identityLines(user);
+  const hasLeagueAccount = user.externalAccounts.some(
+    (a) => a.type === 'workspace' && a.status !== 'removed',
+  );
+  const canCreateLeague = isStudent && !hasLeagueAccount;
 
   // -------------------------------------------------------------------------
   // Render
@@ -233,6 +247,21 @@ export default function UserDetailPanel() {
               <span style={{ fontFamily: line.kind === 'email' ? undefined : monoFont }}>{line.text}</span>
             </div>
           ))}
+          {canCreateLeague && (
+            <div style={identityLineStyle}>
+              <IdentityIcon kind="league" />
+              <span style={{ color: '#64748b', fontStyle: 'italic' }}>No League account</span>
+              <button
+                type="button"
+                style={smallButtonStyle}
+                disabled={busy || !user.cohort}
+                title={user.cohort ? undefined : 'Assign a cohort before creating a League account.'}
+                onClick={provisionStudent}
+              >
+                Create League account
+              </button>
+            </div>
+          )}
         </div>
       </section>
 
@@ -310,7 +339,7 @@ export default function UserDetailPanel() {
 // Identity lines
 // ---------------------------------------------------------------------------
 
-type IdentityKind = 'google' | 'github' | 'league' | 'email';
+type IdentityKind = 'google' | 'github' | 'laptop' | 'league' | 'email';
 
 interface IdentityLine {
   kind: IdentityKind;
@@ -319,7 +348,7 @@ interface IdentityLine {
 
 /**
  * One line per way we know this person: Google sign-in email(s), GitHub
- * username(s), League username and @students.jointheleague.org address.
+ * username(s), laptop login username and @students.jointheleague.org address.
  * The primary email gets its own line only if no other line shows it.
  */
 export function identityLines(user: Pick<UserDetail, 'email' | 'username' | 'logins' | 'externalAccounts'>): IdentityLine[] {
@@ -338,7 +367,7 @@ export function identityLines(user: Pick<UserDetail, 'email' | 'username' | 'log
   for (const l of user.logins) {
     if (l.provider === 'github') add('github', l.providerUsername ?? l.providerEmail);
   }
-  add('league', user.username);
+  add('laptop', user.username);
   for (const a of user.externalAccounts) {
     if (a.type === 'workspace' && a.status !== 'removed' && a.externalId && isStudentLeagueEmail(a.externalId)) {
       add('league', a.externalId);
@@ -352,12 +381,23 @@ export function identityLines(user: Pick<UserDetail, 'email' | 'username' | 'log
 const IDENTITY_ICONS: Record<IdentityKind, { src?: string; label: string }> = {
   google: { src: 'https://www.google.com/favicon.ico', label: 'Google' },
   github: { src: 'https://github.githubassets.com/favicons/favicon.svg', label: 'GitHub' },
+  laptop: { label: 'Laptop' },
   league: { src: 'https://images.jointheleague.org/logos/flag.png', label: 'League' },
   email: { label: 'Email' },
 };
 
 function IdentityIcon({ kind }: { kind: IdentityKind }) {
   const icon = IDENTITY_ICONS[kind];
+  if (kind === 'laptop') {
+    return (
+      <svg role="img" aria-label="Laptop" width={16} height={16} viewBox="0 0 24 24" fill="none"
+        stroke="#475569" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+        <title>Laptop</title>
+        <rect x="4" y="5" width="16" height="11" rx="1.5" />
+        <path d="M2 19h20" />
+      </svg>
+    );
+  }
   if (!icon.src) {
     return <span aria-label={icon.label} title={icon.label} style={{ width: 16, textAlign: 'center' }}>✉</span>;
   }
@@ -459,6 +499,15 @@ const identityLineStyle: React.CSSProperties = {
   gap: 8,
   fontSize: 14,
   color: '#0f172a',
+};
+const smallButtonStyle: React.CSSProperties = {
+  padding: '2px 10px',
+  fontSize: 12,
+  border: '1px solid #2563eb',
+  borderRadius: 4,
+  background: '#fff',
+  color: '#2563eb',
+  cursor: 'pointer',
 };
 const cardStyle: React.CSSProperties = {
   background: '#fff',
