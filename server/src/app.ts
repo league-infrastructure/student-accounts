@@ -13,6 +13,7 @@ import { fleetRouter } from './routes/fleet';
 import { appsServerRouter } from './routes/apps-server';
 import { adminRouter } from './routes/admin';
 import { accountRouter } from './routes/account';
+import { accountAppsRouter } from './routes/account-apps';
 import { staffDirectoryRouter } from './routes/staff/directory';
 import { llmProxyRouter, anthropicProxyEnabled } from './routes/llm-proxy';
 import { oauthRouter } from './routes/oauth';
@@ -90,6 +91,7 @@ app.use('/api', authRouter);
 app.use('/api', adminRouter);
 app.use('/api', oauthClientsRouter);
 app.use('/api', accountRouter);
+app.use('/api', accountAppsRouter);
 app.use('/api', staffDirectoryRouter);
 
 // LLM proxy — mounted OUTSIDE /api so OpenAI-compatible clients

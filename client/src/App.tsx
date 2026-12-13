@@ -34,6 +34,7 @@ import Dashboard from './pages/admin/Dashboard';
 import OAuthClients from './pages/OAuthClients';
 import ClaudeCode from './pages/ClaudeCode';
 import LlmProxy from './pages/LlmProxy';
+import Apps from './pages/Apps';
 
 import OAuthConsent from './pages/OAuthConsent';
 
@@ -77,6 +78,7 @@ function App() {
               <Route path="/oauth-clients" element={<OAuthClients />} />
               <Route path="/claude-code" element={<ClaudeCode />} />
               <Route path="/llm-proxy" element={<LlmProxy />} />
+              <Route path="/apps" element={<Apps />} />
               {/* Admin workflow pages — role-gated by AdminOnlyRoute.
                   Non-admin users at any of these paths are redirected to /account. */}
               <Route element={<AdminOnlyRoute />}>

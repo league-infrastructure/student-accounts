@@ -9,7 +9,7 @@
  * secrets (Sprint 019 etc.).
  */
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 interface SecretShownOnceModalProps {
   /** Title displayed at the top of the modal. */
@@ -20,6 +20,8 @@ interface SecretShownOnceModalProps {
   label?: string;
   /** Callback when the user clicks "Done" or closes the modal. */
   onClose: () => void;
+  /** Optional extra buttons rendered before Copy (e.g. a Download button). */
+  extraActions?: ReactNode;
 }
 
 export function SecretShownOnceModal({
@@ -27,6 +29,7 @@ export function SecretShownOnceModal({
   secret,
   label = 'Secret',
   onClose,
+  extraActions,
 }: SecretShownOnceModalProps) {
   const [copied, setCopied] = useState(false);
 
@@ -67,6 +70,7 @@ export function SecretShownOnceModal({
         </div>
 
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+          {extraActions}
           <button onClick={handleCopy} style={copyButtonStyle}>
             {copied ? 'Copied!' : 'Copy to Clipboard'}
           </button>

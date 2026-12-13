@@ -1,0 +1,37 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`apps templates > snapshots each template > compose 1`] = `
+"services:
+  web:
+    build: .
+    restart: unless-stopped
+    networks: [caddy]
+    mem_limit: 512m
+    cpus: 1
+    labels:
+      apps.owner: \${APPS_OWNER:?Set APPS_OWNER}
+      apps.domain: cool-app.apps.example.org
+      caddy: cool-app.apps.example.org
+      caddy.reverse_proxy: "{{upstreams 8080}}"
+
+networks:
+  caddy:
+    external: true
+"
+`;
+
+exports[`apps templates > snapshots each template > git 1`] = `
+"git remote add apps deploy@apps.example.org:cool-app
+git push apps main"
+`;
+
+exports[`apps templates > snapshots each template > remove 1`] = `"ssh deploy@apps.example.org remove cool-app"`;
+
+exports[`apps templates > snapshots each template > save-key 1`] = `"mkdir -p ~/.ssh && mv ~/Downloads/league-apps_ed25519 ~/.ssh/ && chmod 600 ~/.ssh/league-apps_ed25519"`;
+
+exports[`apps templates > snapshots each template > ssh-config 1`] = `
+"Host apps.example.org
+  User deploy
+  IdentityFile ~/.ssh/league-apps_ed25519
+  IdentitiesOnly yes"
+`;

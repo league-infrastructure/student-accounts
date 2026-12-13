@@ -95,6 +95,8 @@ function makeAccountData(overrides: {
   allowsOauthClient?: boolean;
   allowsLlmProxy?: boolean;
   allowsLeagueAccount?: boolean;
+  allowsApps?: boolean;
+  appsCount?: number;
 } = {}) {
   return {
     profile: {
@@ -107,6 +109,8 @@ function makeAccountData(overrides: {
       allowsOauthClient: overrides.allowsOauthClient ?? false,
       allowsLlmProxy: overrides.allowsLlmProxy ?? false,
       allowsLeagueAccount: overrides.allowsLeagueAccount ?? false,
+      allowsApps: overrides.allowsApps ?? false,
+      appsCount: overrides.appsCount ?? 0,
       createdAt: '2025-01-01T00:00:00Z',
       updatedAt: '2025-01-01T00:00:00Z',
     },
@@ -256,6 +260,25 @@ describe('AppLayout', () => {
       await waitFor(() => {
         expect(screen.queryByText('LLM Proxy')).not.toBeInTheDocument();
       });
+    });
+
+    it('hides the Apps link without allowsApps or apps', async () => {
+      mockFetchWithAccount(makeAccountData());
+      renderLayout();
+      await waitFor(() => expect(screen.getByText('Account')).toBeInTheDocument());
+      expect(screen.queryByText('Apps')).not.toBeInTheDocument();
+    });
+
+    it('shows the Apps link when allowsApps is true', async () => {
+      mockFetchWithAccount(makeAccountData({ allowsApps: true }));
+      renderLayout();
+      await waitFor(() => expect(screen.getByText('Apps')).toBeInTheDocument());
+    });
+
+    it('shows the Apps link when the user already has apps', async () => {
+      mockFetchWithAccount(makeAccountData({ appsCount: 2 }));
+      renderLayout();
+      await waitFor(() => expect(screen.getByText('Apps')).toBeInTheDocument());
     });
 
     it('sees LLM Proxy when llmProxyEnabled is true', async () => {

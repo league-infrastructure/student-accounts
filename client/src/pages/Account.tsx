@@ -25,6 +25,7 @@ import UsernamePasswordSection from './account/UsernamePasswordSection';
 import AddCredentialsModal from './account/AddCredentialsModal';
 import AccountLaptopCard, { type LaptopLoginState } from './account/AccountLaptopCard';
 import AccountLlmProxyCard from './account/AccountLlmProxyCard';
+import AccountAppsCard from './account/AccountAppsCard';
 import ConfirmDialog from '../components/ConfirmDialog';
 
 // ---------------------------------------------------------------------------
@@ -72,6 +73,9 @@ export interface AccountProfile {
   allowsOauthClient?: boolean;
   allowsLlmProxy?: boolean;
   allowsLeagueAccount?: boolean;
+  /** Student apps (sprint 004): access granted and number of reserved apps. */
+  allowsApps?: boolean;
+  appsCount?: number;
   /** False for newly-registered external-identity students who have not yet
    *  completed the one-time onboarding step (full name + email). True for
    *  all other users. */
@@ -957,6 +961,13 @@ export default function Account() {
           <>
             <div style={styles.spacer} />
             <AccountLlmProxyCard />
+          </>
+        )}
+
+        {(data.profile.allowsApps || (data.profile.appsCount ?? 0) > 0) && (
+          <>
+            <div style={styles.spacer} />
+            <AccountAppsCard />
           </>
         )}
 

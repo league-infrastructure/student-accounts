@@ -28,6 +28,7 @@ import { accountEventsRouter } from './account-events.js';
 import { LoginRepository } from '../services/repositories/login.repository.js';
 import { classifyEmailOwnership } from '../services/auth/email-ownership.js';
 import type { LaptopLoginView } from '../services/laptop/laptop-account.service.js';
+import { canUseApps } from '../services/apps/apps-access.js';
 import { anthropicFields, LEAGUE_MODEL_IDS } from './llm-proxy.js';
 
 export const accountRouter = Router();
@@ -56,15 +57,16 @@ accountRouter.get(
     // under the session, findById throws NotFoundError — destroy the session
     // and reply 401 so the client logs them out cleanly instead of leaking
     // an uncaught crash up to the dev-server proxy.
-    let user, userLogins, userAccounts, llmActive, oauthClientCount, laptopLastWritten;
+    let user, userLogins, userAccounts, llmActive, oauthClientCount, laptopLastWritten, appsCount;
     try {
-      [user, userLogins, userAccounts, llmActive, oauthClientCount, laptopLastWritten] = await Promise.all([
+      [user, userLogins, userAccounts, llmActive, oauthClientCount, laptopLastWritten, appsCount] = await Promise.all([
         users.findById(userId),
         logins.findAllByUser(userId),
         externalAccounts.findAllByUser(userId),
         llmProxyTokens.getActiveForUser(userId),
         prisma.oAuthClient.count({ where: { created_by: userId, disabled_at: null } }),
         laptopAccounts.lastWrittenAt(userId),
+        prisma.app.count({ where: { user_id: userId } }),
       ]);
     } catch (err) {
       if (err instanceof NotFoundError) {
@@ -159,6 +161,8 @@ accountRouter.get(
         allowsOauthClient: (user as any).allows_oauth_client ?? false,
         allowsLlmProxy: (user as any).allows_llm_proxy ?? false,
         allowsLeagueAccount: (user as any).allows_league_account ?? false,
+        allowsApps: canUseApps(user as any),
+        appsCount,
         onboarding_completed: (user as any).onboarding_completed ?? true,
         // Laptop login state (sprint 002 T006); same shape as GET /account/laptop.
         laptopLogin: laptopLoginBody(laptopAccounts.stateFor(user as any), laptopLastWritten),

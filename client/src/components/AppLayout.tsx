@@ -107,6 +107,14 @@ const SIDEBAR_NAV: SidebarItem[] = [
       account?.profile.llmProxyEnabled === true,
   },
 
+  {
+    kind: 'link',
+    to: '/apps',
+    label: 'Apps',
+    gate: (_role, account) =>
+      account?.profile.allowsApps === true || (account?.profile.appsCount ?? 0) > 0,
+  },
+
   // --- User Management group (admin only) ---
   {
     kind: 'group',
