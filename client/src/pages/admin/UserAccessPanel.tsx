@@ -22,6 +22,7 @@ export interface AccessUser {
   is_active?: boolean;
   allows_oauth_client?: boolean;
   allows_llm_proxy?: boolean;
+  allows_apps?: boolean;
   allows_league_account?: boolean;
   [flag: string]: unknown;
   /** Server-computed guards for the role control. */
@@ -32,6 +33,7 @@ export interface AccessUser {
 export const ACCESS_SWITCHES: { field: string; label: string; hint: string }[] = [
   { field: 'allows_league_account', label: 'League account', hint: 'Provisions a Workspace account' },
   { field: 'allows_llm_proxy', label: 'LLM proxy', hint: 'Grants an API key' },
+  { field: 'allows_apps', label: 'Apps', hint: 'May host apps and deploy keys' },
   { field: 'allows_oauth_client', label: 'OAuth client', hint: 'May register OAuth clients' },
 ];
 

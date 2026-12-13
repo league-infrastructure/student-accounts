@@ -192,6 +192,50 @@ describe('POST /api/auth/passphrase-signup — cohort + grantLlmProxy=true', () 
 });
 
 // ===========================================================================
+// grantApps
+// ===========================================================================
+
+describe('POST /api/auth/passphrase-signup — grantApps', () => {
+  it('sets allows_apps and records user_permission_changed when the passphrase grants apps', async () => {
+    const group = await makeGroup({ name: 'Group Apps' });
+    await setGroupPassphrase(group.id, 'apps-test-green');
+    await (prisma as any).group.update({ where: { id: group.id }, data: { signup_passphrase_grant_apps: true } });
+
+    const res = await request(app).post('/api/auth/passphrase-signup').send({
+      username: 'appsgrant',
+      passphrase: 'apps-test-green',
+      password: 'SecurePass1!',
+      displayName: 'Apps Grant',
+      email: 'apps-grant@test.example.com',
+    });
+    expect(res.status).toBe(200);
+    const user = await (prisma as any).user.findUnique({ where: { username: 'appsgrant' } });
+    expect(user.allows_apps).toBe(true);
+    const audit = await (prisma as any).auditEvent.findFirst({
+      where: { action: 'user_permission_changed', target_user_id: user.id },
+    });
+    expect(audit).toBeTruthy();
+    expect(audit.actor_user_id).toBe(user.id);
+  });
+
+  it('leaves allows_apps false by default', async () => {
+    const cohort = await makeCohort({ name: 'Cohort No Apps' });
+    await setCohortPassphrase(cohort.id, 'noapps-test-red');
+
+    const res = await request(app).post('/api/auth/passphrase-signup').send({
+      username: 'noapps',
+      passphrase: 'noapps-test-red',
+      password: 'SecurePass1!',
+      displayName: 'No Apps',
+      email: 'no-apps@test.example.com',
+    });
+    expect(res.status).toBe(200);
+    const user = await (prisma as any).user.findUnique({ where: { username: 'noapps' } });
+    expect(user.allows_apps).toBe(false);
+  });
+});
+
+// ===========================================================================
 // Happy path — group scope
 // ===========================================================================
 

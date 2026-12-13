@@ -27,6 +27,7 @@ import { adminUsersViewsRouter } from './users-views';
 import { adminImportRouter } from './import';
 import { adminLaptopRouter } from './laptop';
 import { adminCredentialsRouter } from './credentials';
+import { adminAppsRouter } from './apps';
 
 export const adminRouter = Router();
 
@@ -65,3 +66,4 @@ adminRouter.use('/admin', adminLlmProxyRouter);
 adminRouter.use('/admin', adminImportRouter);
 adminRouter.use('/admin', adminLaptopRouter);
 adminRouter.use('/admin', adminCredentialsRouter);
+adminRouter.use('/admin', adminAppsRouter);

@@ -89,6 +89,19 @@ describe('UserAccessPanel', () => {
     });
   });
 
+  it('Apps switch sends PATCH allows_apps', async () => {
+    setup({ allows_apps: false });
+    const sw = screen.getByTestId('switch-allows_apps') as HTMLInputElement;
+    expect(sw.checked).toBe(false);
+    fireEvent.click(sw);
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toMatchObject({
+      url: '/api/admin/users/7/permissions',
+      method: 'PATCH',
+      body: { allows_apps: true },
+    });
+  });
+
   it('approve posts with the checkbox options; deny posts deny-approval', async () => {
     setup({ approval_status: 'pending' });
     fireEvent.click(screen.getByLabelText(/Grant LLM proxy token/));

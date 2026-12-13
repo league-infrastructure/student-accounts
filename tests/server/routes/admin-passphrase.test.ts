@@ -27,6 +27,7 @@ async function cleanDb(): Promise<void> {
     data: {
       signup_passphrase: null,
       signup_passphrase_grant_llm_proxy: false,
+      signup_passphrase_grant_apps: false,
       signup_passphrase_expires_at: null,
       signup_passphrase_created_at: null,
       signup_passphrase_created_by: null,
@@ -36,6 +37,7 @@ async function cleanDb(): Promise<void> {
     data: {
       signup_passphrase: null,
       signup_passphrase_grant_llm_proxy: false,
+      signup_passphrase_grant_apps: false,
       signup_passphrase_expires_at: null,
       signup_passphrase_created_at: null,
       signup_passphrase_created_by: null,
@@ -182,6 +184,44 @@ describe('POST /api/admin/cohorts/:id/passphrase — success', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.grantLlmProxy).toBe(true);
+  });
+
+  it('grantApps: defaults to false when omitted (old clients), true when requested, returned by GET', async () => {
+    await makeUser({ primary_email: 'admin-cohort-apps@example.com', role: 'admin' });
+    const cohort = await makeCohort({ name: 'Apps Cohort' });
+    const agent = await loginAs('admin-cohort-apps@example.com', 'admin');
+
+    const old = await agent.post(`/api/admin/cohorts/${cohort.id}/passphrase`).send({ grantLlmProxy: false });
+    expect(old.status).toBe(201);
+    expect(old.body.grantApps).toBe(false);
+
+    const on = await agent.post(`/api/admin/cohorts/${cohort.id}/passphrase`).send({ grantLlmProxy: false, grantApps: true });
+    expect(on.status).toBe(201);
+    expect(on.body.grantApps).toBe(true);
+    const got = await agent.get(`/api/admin/cohorts/${cohort.id}/passphrase`);
+    expect(got.body.grantApps).toBe(true);
+
+    const bad = await agent.post(`/api/admin/cohorts/${cohort.id}/passphrase`).send({ grantLlmProxy: false, grantApps: 'yes' });
+    expect(bad.status).toBe(400);
+
+    await agent.delete(`/api/admin/cohorts/${cohort.id}/passphrase`);
+    const row = await (prisma as any).cohort.findUnique({ where: { id: cohort.id } });
+    expect(row.signup_passphrase_grant_apps).toBe(false);
+  });
+
+  it('grantApps on a group passphrase', async () => {
+    await makeUser({ primary_email: 'admin-group-apps@example.com', role: 'admin' });
+    const group = await makeGroup({ name: 'Apps Group' });
+    const agent = await loginAs('admin-group-apps@example.com', 'admin');
+
+    const on = await agent.post(`/api/admin/groups/${group.id}/passphrase`).send({ grantLlmProxy: false, grantApps: true });
+    expect(on.status).toBe(201);
+    expect(on.body.grantApps).toBe(true);
+    expect((await agent.get(`/api/admin/groups/${group.id}/passphrase`)).body.grantApps).toBe(true);
+
+    const off = await agent.post(`/api/admin/groups/${group.id}/passphrase`).send({ grantLlmProxy: false });
+    expect(off.body.grantApps).toBe(false);
+    expect((await agent.post(`/api/admin/groups/${group.id}/passphrase`).send({ grantLlmProxy: false, grantApps: 1 })).status).toBe(400);
   });
 });
 

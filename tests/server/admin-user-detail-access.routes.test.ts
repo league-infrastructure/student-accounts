@@ -22,12 +22,13 @@ describe('GET /api/admin/users/:id access fields', () => {
     const user = await makeUser({ role: 'student' });
     await (prisma as any).user.update({
       where: { id: user.id },
-      data: { allows_llm_proxy: true, notification_email: 'n@example.com' },
+      data: { allows_llm_proxy: true, allows_apps: true, notification_email: 'n@example.com' },
     });
     const res = await agent.get(`/api/admin/users/${user.id}`).expect(200);
     expect(res.body).toMatchObject({
       allows_oauth_client: false,
       allows_llm_proxy: true,
+      allows_apps: true,
       allows_league_account: false,
       approval_status: 'approved',
       is_active: true,

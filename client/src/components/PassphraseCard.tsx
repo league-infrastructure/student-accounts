@@ -251,6 +251,20 @@ export function PassphraseCard({ scopeKind, scopeId, scopeName }: PassphraseCard
               ✓ LLM proxy
             </span>
           )}
+          {record.grantApps && (
+            <span
+              style={{
+                fontSize: 11,
+                padding: '2px 8px',
+                background: '#dbeafe',
+                color: '#1e40af',
+                borderRadius: 999,
+                fontWeight: 600,
+              }}
+            >
+              ✓ Apps
+            </span>
+          )}
           <button
             type="button"
             onClick={handleRevoke}

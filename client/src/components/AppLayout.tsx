@@ -124,6 +124,7 @@ const SIDEBAR_NAV: SidebarItem[] = [
     children: [
       { to: '/admin/users', label: 'User Management' },
       { to: '/groups', label: 'Groups' },
+      { to: '/admin/apps', label: 'Apps' },
     ],
   },
 

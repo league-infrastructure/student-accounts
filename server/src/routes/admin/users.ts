@@ -35,6 +35,7 @@ adminUsersRouter.get('/users/:id', async (req, res, next) => {
       // Access panel fields (sprint 004 T003).
       allows_oauth_client: user.allows_oauth_client,
       allows_llm_proxy: user.allows_llm_proxy,
+      allows_apps: (user as any).allows_apps ?? false,
       allows_league_account: user.allows_league_account,
       approval_status: user.approval_status,
       is_active: user.is_active,

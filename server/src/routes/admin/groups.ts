@@ -453,13 +453,17 @@ adminGroupsRouter.post('/groups/:id/passphrase', async (req, res, next) => {
       return res.status(404).json({ error: 'Group not found' });
     }
 
-    const { plaintext, grantLlmProxy } = req.body as {
+    const { plaintext, grantLlmProxy, grantApps } = req.body as {
       plaintext?: unknown;
       grantLlmProxy?: unknown;
+      grantApps?: unknown;
     };
 
     if (typeof grantLlmProxy !== 'boolean') {
       return res.status(400).json({ error: 'grantLlmProxy must be a boolean' });
+    }
+    if (grantApps !== undefined && typeof grantApps !== 'boolean') {
+      return res.status(400).json({ error: 'grantApps must be a boolean' });
     }
 
     const actorId = (req.session as any).userId as number;
@@ -468,6 +472,7 @@ adminGroupsRouter.post('/groups/:id/passphrase', async (req, res, next) => {
       {
         plaintext: typeof plaintext === 'string' ? plaintext : undefined,
         grantLlmProxy,
+        grantApps: grantApps === true,
       },
       actorId,
     );
@@ -478,6 +483,7 @@ adminGroupsRouter.post('/groups/:id/passphrase', async (req, res, next) => {
       plaintext: record.plaintext,
       expiresAt: record.expiresAt,
       grantLlmProxy: record.grantLlmProxy,
+      grantApps: record.grantApps,
       createdAt: record.createdAt,
     });
   } catch (err: any) {
@@ -512,6 +518,7 @@ adminGroupsRouter.get('/groups/:id/passphrase', async (req, res, next) => {
       plaintext: record.plaintext,
       expiresAt: record.expiresAt,
       grantLlmProxy: record.grantLlmProxy,
+      grantApps: record.grantApps,
       createdAt: record.createdAt,
     });
   } catch (err) {

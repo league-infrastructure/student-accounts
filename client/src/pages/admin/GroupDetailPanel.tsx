@@ -19,7 +19,7 @@ import { useToast } from '../../context/ToastContext';
 // ---------------------------------------------------------------------------
 
 type TriState = 'all-on' | 'all-off' | 'mixed';
-type PermField = 'allowsOauthClient' | 'allowsLlmProxy' | 'allowsLeagueAccount';
+type PermField = 'allowsOauthClient' | 'allowsLlmProxy' | 'allowsApps' | 'allowsLeagueAccount';
 
 interface ExternalAccount {
   type: string;
@@ -38,6 +38,7 @@ interface Member {
   };
   allowsOauthClient: boolean;
   allowsLlmProxy: boolean;
+  allowsApps?: boolean;
   allowsLeagueAccount: boolean;
 }
 
@@ -68,6 +69,7 @@ interface UserMatch {
 const FIELD_TO_API_KEY: Record<PermField, string> = {
   allowsOauthClient: 'allows_oauth_client',
   allowsLlmProxy: 'allows_llm_proxy',
+  allowsApps: 'allows_apps',
   allowsLeagueAccount: 'allows_league_account',
 };
 
@@ -75,9 +77,11 @@ const FIELD_TO_API_KEY: Record<PermField, string> = {
 const PERM_LABEL: Record<string, string> = {
   allowsOauthClient: 'OAuth Client',
   allowsLlmProxy: 'LLM Proxy',
+  allowsApps: 'Apps',
   allowsLeagueAccount: 'League Account',
   allows_oauth_client: 'OAuth Client',
   allows_llm_proxy: 'LLM Proxy',
+  allows_apps: 'Apps',
   allows_league_account: 'League Account',
 };
 
@@ -471,7 +475,7 @@ export default function GroupDetailPanel() {
 
   async function patchUserPermission(
     userId: number,
-    field: 'allows_oauth_client' | 'allows_llm_proxy' | 'allows_league_account',
+    field: 'allows_oauth_client' | 'allows_llm_proxy' | 'allows_apps' | 'allows_league_account',
     newValue: boolean,
   ) {
     setPermissionError(null);
@@ -872,6 +876,22 @@ export default function GroupDetailPanel() {
               )}
             </th>
             <th style={{ ...th, textAlign: 'center' }}>
+              Apps{' '}
+              <ColumnTriToggle
+                state={triState('allowsApps', data.users)}
+                onClick={() => {
+                  const current = triState('allowsApps', data.users);
+                  bulkSetPermission('allowsApps', current !== 'all-on');
+                }}
+                busy={columnBusy === 'allowsApps'}
+              />
+              {columnBusy === 'allowsApps' && (
+                <span style={{ fontSize: 11, display: 'block', color: '#64748b' }}>
+                  Updating...
+                </span>
+              )}
+            </th>
+            <th style={{ ...th, textAlign: 'center' }}>
               Lg Acct{' '}
               <ColumnTriToggle
                 state={triState('allowsLeagueAccount', data.users)}
@@ -931,6 +951,17 @@ export default function GroupDetailPanel() {
                     style={{ cursor: 'pointer' }}
                     onChange={(e) =>
                       patchUserPermission(m.id, 'allows_llm_proxy', e.target.checked)
+                    }
+                  />
+                </td>
+                <td style={{ ...td, textAlign: 'center' }}>
+                  <input
+                    type="checkbox"
+                    checked={m.allowsApps ?? false}
+                    aria-label={`Apps for ${m.displayName || m.email}`}
+                    style={{ cursor: 'pointer' }}
+                    onChange={(e) =>
+                      patchUserPermission(m.id, 'allows_apps', e.target.checked)
                     }
                   />
                 </td>

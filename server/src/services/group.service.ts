@@ -105,6 +105,7 @@ export type GroupDetail = {
     llmProxyToken?: { status: 'active' | 'pending' | 'none' };
     allowsOauthClient: boolean;
     allowsLlmProxy: boolean;
+    allowsApps: boolean;
     allowsLeagueAccount: boolean;
   }>;
 };
@@ -279,6 +280,7 @@ export class GroupService {
         },
         allowsOauthClient: u.allows_oauth_client ?? false,
         allowsLlmProxy: u.allows_llm_proxy ?? false,
+        allowsApps: (u as any).allows_apps ?? false,
         allowsLeagueAccount: u.allows_league_account ?? false,
       })),
     };

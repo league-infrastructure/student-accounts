@@ -119,3 +119,18 @@ describe('GroupService.userPermissions', () => {
     expect(p2.llmProxy).toBe(false);
   });
 });
+
+describe('GroupService.listMembers — allowsApps', () => {
+  it('includes allowsApps per member', async () => {
+    const group = await (prisma as any).group.create({ data: { name: 'apps-members' } });
+    const on = await makeUser({ allows_apps: true });
+    const off = await makeUser();
+    for (const u of [on, off]) {
+      await (prisma as any).userGroup.create({ data: { user_id: u.id, group_id: group.id } });
+    }
+    const detail = await service.listMembers(group.id);
+    const byId = new Map(detail.users.map((u) => [u.id, u]));
+    expect(byId.get(on.id)?.allowsApps).toBe(true);
+    expect(byId.get(off.id)?.allowsApps).toBe(false);
+  });
+});

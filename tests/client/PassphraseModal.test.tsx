@@ -172,6 +172,32 @@ describe('PassphraseModal — LLM proxy checkbox', () => {
   });
 });
 
+describe('PassphraseModal — Apps checkbox', () => {
+  it('is unchecked by default and posts grantApps when checked', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(201, { ...PASSPHRASE_RECORD, grantApps: true }));
+    globalThis.fetch = fetchMock as any;
+    renderModal({});
+    const checkbox = screen.getByLabelText(/enable apps when students sign up/i) as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+    fireEvent.click(checkbox);
+    expect(checkbox.checked).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /^create$/i }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body.grantApps).toBe(true);
+    expect(body.grantLlmProxy).toBe(false);
+  });
+
+  it('posts grantApps false by default', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(201, PASSPHRASE_RECORD));
+    globalThis.fetch = fetchMock as any;
+    renderModal({});
+    fireEvent.click(screen.getByRole('button', { name: /^create$/i }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string).grantApps).toBe(false);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Cancel
 // ---------------------------------------------------------------------------

@@ -41,6 +41,7 @@ export interface PassphraseRecord {
   scopeId: number;
   plaintext: string;
   grantLlmProxy: boolean;
+  grantApps: boolean;
   expiresAt: Date;
   createdAt: Date;
   createdBy: number;
@@ -50,6 +51,7 @@ export interface PassphraseSignupMatch {
   scope: 'group' | 'cohort';
   id: number;
   grantLlmProxy: boolean;
+  grantApps: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -83,10 +85,11 @@ export class PassphraseService {
    */
   async create(
     scope: PassphraseScope,
-    opts: { plaintext?: string; grantLlmProxy: boolean },
+    opts: { plaintext?: string; grantLlmProxy: boolean; grantApps?: boolean },
     actorId: number,
   ): Promise<PassphraseRecord> {
     const MAX_ATTEMPTS = 10;
+    const grantApps = opts.grantApps === true;
     const now = new Date();
     const expiresAt = new Date(now.getTime() + PassphraseService.TTL_MS);
 
@@ -135,6 +138,7 @@ export class PassphraseService {
         data: {
           signup_passphrase: candidate,
           signup_passphrase_grant_llm_proxy: opts.grantLlmProxy,
+          signup_passphrase_grant_apps: grantApps,
           signup_passphrase_expires_at: expiresAt,
           signup_passphrase_created_at: now,
           signup_passphrase_created_by: actorId,
@@ -149,6 +153,7 @@ export class PassphraseService {
           scope: scope.kind,
           scopeId: scope.id,
           grantLlmProxy: opts.grantLlmProxy,
+          grantApps,
         },
       });
     });
@@ -158,6 +163,7 @@ export class PassphraseService {
       scopeId: scope.id,
       plaintext: candidate,
       grantLlmProxy: opts.grantLlmProxy,
+      grantApps,
       expiresAt,
       createdAt: now,
       createdBy: actorId,
@@ -186,6 +192,7 @@ export class PassphraseService {
         data: {
           signup_passphrase: null,
           signup_passphrase_grant_llm_proxy: false,
+          signup_passphrase_grant_apps: false,
           signup_passphrase_expires_at: null,
           signup_passphrase_created_at: null,
           signup_passphrase_created_by: null,
@@ -229,6 +236,7 @@ export class PassphraseService {
       scopeId: scope.id,
       plaintext: row.signup_passphrase,
       grantLlmProxy: row.signup_passphrase_grant_llm_proxy,
+      grantApps: row.signup_passphrase_grant_apps ?? false,
       expiresAt: row.signup_passphrase_expires_at,
       createdAt: row.signup_passphrase_created_at ?? new Date(0),
       createdBy: row.signup_passphrase_created_by ?? 0,
@@ -257,6 +265,7 @@ export class PassphraseService {
         scope: 'cohort',
         id: cohortRow.id,
         grantLlmProxy: cohortRow.signup_passphrase_grant_llm_proxy,
+        grantApps: cohortRow.signup_passphrase_grant_apps ?? false,
       };
     }
 
@@ -266,6 +275,7 @@ export class PassphraseService {
         scope: 'group',
         id: groupRow.id,
         grantLlmProxy: groupRow.signup_passphrase_grant_llm_proxy,
+        grantApps: groupRow.signup_passphrase_grant_apps ?? false,
       };
     }
 

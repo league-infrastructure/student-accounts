@@ -103,7 +103,7 @@ export async function handlePassphraseSignup(req: Request, res: Response): Promi
     return;
   }
 
-  const { scope, id: scopeId, grantLlmProxy } = passphraseMatch;
+  const { scope, id: scopeId, grantLlmProxy, grantApps } = passphraseMatch;
 
   // ------------------------------------------------------------------
   // 3. Username collision check
@@ -156,6 +156,7 @@ export async function handlePassphraseSignup(req: Request, res: Response): Promi
           onboarding_completed: true,
           cohort_id: scope === 'cohort' ? scopeId : null,
           created_via: 'passphrase_signup',
+          ...(grantApps ? { allows_apps: true } : {}),
         },
       });
 
@@ -177,6 +178,21 @@ export async function handlePassphraseSignup(req: Request, res: Response): Promi
         target_entity_id: String(user.id),
         details: { created_via: 'passphrase_signup', scope, scopeId },
       });
+
+      if (grantApps) {
+        await auditService.record(tx, {
+          actor_user_id: user.id,
+          action: 'user_permission_changed',
+          target_user_id: user.id,
+          target_entity_type: 'User',
+          target_entity_id: String(user.id),
+          details: {
+            source: 'passphrase_signup',
+            before: { allows_apps: false },
+            after: { allows_apps: true },
+          },
+        });
+      }
 
       return user;
     });

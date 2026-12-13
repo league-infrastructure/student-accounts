@@ -8,6 +8,7 @@ export interface PassphraseRecord {
   plaintext: string;
   expiresAt: string;
   grantLlmProxy: boolean;
+  grantApps?: boolean;
   createdAt: string;
 }
 
@@ -59,6 +60,7 @@ function generateSuggestion(): string {
 export function PassphraseModal({ isOpen, scope, onClose, onCreated }: Props) {
   const [plaintextInput, setPlaintextInput] = useState('');
   const [grantLlmProxy, setGrantLlmProxy] = useState(false);
+  const [grantApps, setGrantApps] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -67,6 +69,7 @@ export function PassphraseModal({ isOpen, scope, onClose, onCreated }: Props) {
     if (isOpen) {
       setPlaintextInput(generateSuggestion());
       setGrantLlmProxy(false);
+      setGrantApps(false);
       setError(null);
       setSubmitting(false);
     }
@@ -90,7 +93,7 @@ export function PassphraseModal({ isOpen, scope, onClose, onCreated }: Props) {
       const res = await fetch(`/api/admin/${scope.kind}s/${scope.id}/passphrase`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ plaintext: trimmed, grantLlmProxy }),
+        body: JSON.stringify({ plaintext: trimmed, grantLlmProxy, grantApps }),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
@@ -158,6 +161,16 @@ export function PassphraseModal({ isOpen, scope, onClose, onCreated }: Props) {
               aria-label="Also grant an LLM proxy token when students sign up"
             />
             <span>Also grant an LLM proxy token when students sign up</span>
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: '#334155', cursor: 'pointer', marginTop: 8 }}>
+            <input
+              type="checkbox"
+              checked={grantApps}
+              onChange={(e) => setGrantApps(e.currentTarget.checked)}
+              disabled={submitting}
+              aria-label="Also enable Apps when students sign up"
+            />
+            <span>Also enable Apps when students sign up</span>
           </label>
         </div>
 

@@ -24,6 +24,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { prettifyName } from './utils/prettifyName';
 import UserGroupsCard from './UserGroupsCard';
 import UserLlmProxyCard from './UserLlmProxyCard';
+import UserAppsCard from './UserAppsCard';
 import UserCredentialsCard from './UserCredentialsCard';
 import UserLaptopCard from './UserLaptopCard';
 import UserAccessPanel from './UserAccessPanel';
@@ -70,6 +71,7 @@ interface UserDetail {
   notification_email?: string | null;
   allows_oauth_client?: boolean;
   allows_llm_proxy?: boolean;
+  allows_apps?: boolean;
   allows_league_account?: boolean;
   is_self?: boolean;
   is_last_admin?: boolean;
@@ -526,8 +528,9 @@ export default function UserDetailPanel() {
             </AccountRow>
           </AdminCard>
 
-          {/* Slot for the Apps card (sprint 004 ticket 008). */}
-          <div data-slot="apps" data-testid="apps-slot" />
+          <div data-slot="apps" data-testid="apps-slot">
+            <UserAppsCard userId={user.id} />
+          </div>
 
           <UserLlmProxyCard userId={user.id} userName={prettifyNameFromUser()} />
 

@@ -71,12 +71,12 @@ const GROUP_ALL_ON = {
     {
       id: 11, displayName: 'Alice', email: 'alice@league', role: 'student',
       externalAccounts: [], llmProxyToken: { status: 'active' as const },
-      allowsOauthClient: true, allowsLlmProxy: true, allowsLeagueAccount: true,
+      allowsOauthClient: true, allowsLlmProxy: true, allowsApps: true, allowsLeagueAccount: true,
     },
     {
       id: 12, displayName: 'Bob', email: 'bob@league', role: 'student',
       externalAccounts: [], llmProxyToken: { status: 'none' as const },
-      allowsOauthClient: true, allowsLlmProxy: true, allowsLeagueAccount: true,
+      allowsOauthClient: true, allowsLlmProxy: true, allowsApps: true, allowsLeagueAccount: true,
     },
   ],
 };
@@ -88,12 +88,12 @@ const GROUP_ALL_OFF = {
     {
       id: 11, displayName: 'Alice', email: 'alice@league', role: 'student',
       externalAccounts: [], llmProxyToken: { status: 'active' as const },
-      allowsOauthClient: false, allowsLlmProxy: false, allowsLeagueAccount: false,
+      allowsOauthClient: false, allowsLlmProxy: false, allowsApps: false, allowsLeagueAccount: false,
     },
     {
       id: 12, displayName: 'Bob', email: 'bob@league', role: 'student',
       externalAccounts: [], llmProxyToken: { status: 'none' as const },
-      allowsOauthClient: false, allowsLlmProxy: false, allowsLeagueAccount: false,
+      allowsOauthClient: false, allowsLlmProxy: false, allowsApps: false, allowsLeagueAccount: false,
     },
   ],
 };
@@ -354,6 +354,28 @@ describe('GroupDetailPanel', () => {
     );
   });
 
+  it('clicking Apps checkbox sends PATCH with allows_apps', async () => {
+    const fetchMock = buildFetchMock({
+      '/permissions': () => ({ ok: true, json: () => Promise.resolve({}) }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPanel();
+    await waitFor(() => expect(screen.getByText('Alpha')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /Apps for Bob/i }));
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some((c) => {
+          if (typeof c[0] !== 'string' || !c[0].includes('/permissions')) return false;
+          if (c[1]?.method !== 'PATCH') return false;
+          return JSON.parse(c[1].body as string).allows_apps === true;
+        }),
+      ).toBe(true),
+    );
+  });
+
   it('permission PATCH error shows error banner', async () => {
     const fetchMock = buildFetchMock({
       '/permissions': (_url: string, opts?: RequestInit) =>
@@ -451,26 +473,26 @@ describe('GroupDetailPanel', () => {
 // ---------------------------------------------------------------------------
 
 describe('GroupDetailPanel — ColumnTriToggle (tri-state column headers)', () => {
-  it('shows ☑ in all three column headers when every user has all permissions on', async () => {
+  it('shows ☑ in all four column headers when every user has all permissions on', async () => {
     renderPanelWith(GROUP_ALL_ON);
     await waitFor(() => expect(screen.getByText('Alice')).toBeInTheDocument());
 
-    // There should be three buttons with title "All on — click to turn all off"
+    // There should be four buttons with title "All on — click to turn all off"
     const allOnButtons = screen.getAllByTitle('All on — click to turn all off');
-    expect(allOnButtons).toHaveLength(3);
+    expect(allOnButtons).toHaveLength(4);
     // Each should contain ☑
     for (const btn of allOnButtons) {
       expect(btn.textContent).toBe('☑');
     }
   });
 
-  it('shows ☒ in all three column headers when every user has all permissions off', async () => {
+  it('shows ☒ in all four column headers when every user has all permissions off', async () => {
     renderPanelWith(GROUP_ALL_OFF);
     await waitFor(() => expect(screen.getByText('Alice')).toBeInTheDocument());
 
-    // All three columns all-off → ☒
+    // All four columns all-off → ☒
     const allOffButtons = screen.getAllByTitle('Click to turn all on');
-    expect(allOffButtons).toHaveLength(3);
+    expect(allOffButtons).toHaveLength(4);
     for (const btn of allOffButtons) {
       expect(btn.textContent).toBe('☒');
     }

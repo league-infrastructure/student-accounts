@@ -30,6 +30,7 @@ import Groups from './pages/admin/Groups';
 import GroupDetailPanel from './pages/admin/GroupDetailPanel';
 import SyncPanel from './pages/admin/SyncPanel';
 import MergeQueuePanel from './pages/admin/MergeQueuePanel';
+import AdminAppsPanel from './pages/admin/AdminAppsPanel';
 import Dashboard from './pages/admin/Dashboard';
 import OAuthClients from './pages/OAuthClients';
 import ClaudeCode from './pages/ClaudeCode';
@@ -93,6 +94,7 @@ function App() {
               {/* Admin ops pages — auth-gated by AdminLayout */}
               <Route element={<AdminLayout />}>
                 <Route path="/admin/users" element={<AdminUsersPanel />} />
+                <Route path="/admin/apps" element={<AdminAppsPanel />} />
                 <Route path="/admin/users/:id/llm-proxy" element={<UserLlmProxyPage />} />
                 <Route path="/admin/env" element={<EnvironmentInfo />} />
                 <Route path="/admin/db" element={<DatabaseViewer />} />
