@@ -1,7 +1,7 @@
 ---
 id: '012'
 title: 'Apps server: reconcile timer tears down apps removed in Student Accounts'
-status: open
+status: in-progress
 use-cases:
 - SUC-005
 - SUC-009
