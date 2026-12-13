@@ -1,7 +1,7 @@
 ---
 id: 009
 title: 'Rename guard: refuse username change while the user owns apps'
-status: in-progress
+status: done
 use-cases:
 - SUC-013
 depends-on:
@@ -25,9 +25,9 @@ Apps are bound to the username on the apps server (paths, Compose project names,
 
 ## Acceptance Criteria
 
-- [ ] `AppService.countForUser(userId)`; `UserService.setCredentialsByAdmin` throws `ConflictError("This user owns N app(s); delete them before changing the username")` when the username would change and the count > 0 (checked before any DB, roster or bucket write). Password-only changes and setting a first username (no old username) are unaffected.
-- [ ] `routes/admin/credentials.ts` returns 409 with that message; `UserCredentialsCard.tsx` shows it inline with a link to the Apps card on the same page.
-- [ ] Tests: refused with apps (no roster/bucket calls, username unchanged); allowed after deleting the apps (then ticket 004 flow runs); password change with apps allowed.
+- [x] `AppService.countForUser(userId)`; `UserService.setCredentialsByAdmin` throws `ConflictError("This user owns N app(s); delete them before changing the username")` when the username would change and the count > 0 (checked before any DB, roster or bucket write). Password-only changes and setting a first username (no old username) are unaffected.
+- [x] `routes/admin/credentials.ts` returns 409 with that message; `UserCredentialsCard.tsx` shows it inline with a link to the Apps card on the same page.
+- [x] Tests: refused with apps (no roster/bucket calls, username unchanged); allowed after deleting the apps (then ticket 004 flow runs); password change with apps allowed.
 
 ## Testing
 

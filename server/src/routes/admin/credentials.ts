@@ -36,7 +36,7 @@ import type { Request, Response, NextFunction } from 'express';
 import { prisma } from '../../services/prisma.js';
 import { UserRepository } from '../../services/repositories/user.repository.js';
 import { buildCredentialsEmail, isUndeliverableAddress } from '../../services/mail.service.js';
-import { NotFoundError, ValidationError } from '../../errors.js';
+import { ConflictError, NotFoundError, ValidationError } from '../../errors.js';
 
 export const adminCredentialsRouter = Router();
 
@@ -143,6 +143,10 @@ adminCredentialsRouter.put(
       }
       if (err instanceof NotFoundError) {
         res.status(404).json({ error: 'User not found' });
+        return;
+      }
+      if (err instanceof ConflictError) {
+        res.status(409).json({ error: err.message });
         return;
       }
       next(err);

@@ -159,7 +159,9 @@ export class ServiceRegistry {
     // calls reconcile() after every credential change.
     this.laptopAccounts = new LaptopAccountService(this.laptopRoster, defaultPrisma, this.audit);
 
-    this.users = new UserService(defaultPrisma, this.audit, this.laptopAccounts);
+    // Built before UserService: the rename guard counts a user's apps (sprint 004 T009).
+    this.apps = new AppService(defaultPrisma, this.audit);
+    this.users = new UserService(defaultPrisma, this.audit, this.laptopAccounts, this.apps);
     this.logins = new LoginService(defaultPrisma, this.audit);
     this.externalAccounts = new ExternalAccountService(defaultPrisma, this.audit);
     // MergeSuggestionService — sprint 002 T008: reconciles the laptop roster
@@ -296,7 +298,6 @@ export class ServiceRegistry {
     this.oauthConsents = new OAuthConsentService(defaultPrisma);
 
     // Student apps — sprint 004 T005.
-    this.apps = new AppService(defaultPrisma, this.audit);
     this.deployKeys = new DeployKeyService(defaultPrisma, this.audit, this.apps);
 
     // LaptopRosterImportService — sprint 002 (laptop accounts) T003.

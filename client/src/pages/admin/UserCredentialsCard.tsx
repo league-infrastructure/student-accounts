@@ -279,6 +279,12 @@ export default function UserCredentialsCard({ userId, userName, embedded }: Prop
       {(error || queryError) && (
         <div role="alert" style={errorStyle}>
           {error ?? (queryError as Error).message}
+          {error && /owns \d+ app/.test(error) && (
+            <>
+              {' '}
+              <a href="#apps-slot" data-testid="apps-card-link">Go to the Apps card</a>
+            </>
+          )}
         </div>
       )}
 

@@ -21,6 +21,10 @@ export class AppService {
     return this.prisma.app.findMany({ where: { user_id: userId }, orderBy: { name: 'asc' } });
   }
 
+  countForUser(userId: number): Promise<number> {
+    return this.prisma.app.count({ where: { user_id: userId } });
+  }
+
   get(name: string) {
     return this.prisma.app.findUnique({ where: { name } });
   }

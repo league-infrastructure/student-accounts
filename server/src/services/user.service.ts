@@ -24,6 +24,7 @@ import {
   LAPTOP_USERNAME_TAKEN_MESSAGE,
   type LaptopAccountService,
 } from './laptop/laptop-account.service.js';
+import type { AppService } from './apps/app.service.js';
 import { isValidRosterId } from './laptop/roster-ids.js';
 
 /** Shortest password an admin may type for a student (generated ones are longer). */
@@ -40,6 +41,8 @@ export class UserService {
      * skipped (the shape rules still apply).
      */
     private laptopAccounts?: LaptopAccountService,
+    /** Rename guard (sprint 004 T009); when absent the guard is skipped. */
+    private apps?: Pick<AppService, 'countForUser'>,
   ) {}
 
   /**
@@ -335,6 +338,20 @@ export class UserService {
         throw new ValidationError(`Password must be at least ${ADMIN_PASSWORD_MIN_LENGTH} characters`);
       }
       password = typed;
+    }
+
+    // Apps are bound to the username on the apps server; refuse a rename
+    // while the user owns any (before any DB, roster or bucket write).
+    if (hasUsername && oldUsername && this.apps) {
+      const requested = (patch.username ?? '').trim().toLowerCase();
+      if (requested !== oldUsername.toLowerCase()) {
+        const owned = await this.apps.countForUser(userId);
+        if (owned > 0) {
+          throw new ConflictError(
+            `This user owns ${owned} app(s); delete them before changing the username`,
+          );
+        }
+      }
     }
 
     const data = await this.credentialData(user, {

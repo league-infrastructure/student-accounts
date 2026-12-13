@@ -528,7 +528,7 @@ export default function UserDetailPanel() {
             </AccountRow>
           </AdminCard>
 
-          <div data-slot="apps" data-testid="apps-slot">
+          <div id="apps-slot" data-slot="apps" data-testid="apps-slot">
             <UserAppsCard userId={user.id} />
           </div>
 

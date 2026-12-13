@@ -157,6 +157,20 @@ describe('UserCredentialsCard — username', () => {
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(RULE);
   });
+
+  it('shows the app-ownership refusal with a link to the Apps card', async () => {
+    const MSG = 'This user owns 2 app(s); delete them before changing the username';
+    setFetch({ current: BASE }, () => jsonResponse(409, { error: MSG }));
+    renderCard();
+    const input = (await screen.findByLabelText('Username')) as HTMLInputElement;
+    await waitFor(() => expect(input.value).toBe('alice'));
+    fireEvent.change(input, { target: { value: 'alicia' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save username' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(MSG);
+    expect(screen.getByTestId('apps-card-link')).toHaveAttribute('href', '#apps-slot');
+  });
 });
 
 // ---------------------------------------------------------------------------

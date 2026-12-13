@@ -25,6 +25,7 @@ import {
   LaptopAccountService,
   LAPTOP_USERNAME_RULES_MESSAGE,
 } from '../../../../server/src/services/laptop/laptop-account.service.js';
+import { AppService } from '../../../../server/src/services/apps/app.service.js';
 import { UserService } from '../../../../server/src/services/user.service.js';
 import {
   CREDENTIALS_EMAIL_SUBJECT,
@@ -621,5 +622,69 @@ describe('admin rename moves laptop files', () => {
     const { agent } = await loginAs('admin@example.com');
     const res = await agent.post(`/api/admin/users/${user.id}/laptop-move/retry`);
     expect(res.status).toBe(404);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Sprint 004 T009: rename guard
+// ---------------------------------------------------------------------------
+describe('rename guard while the user owns apps', () => {
+  let appService: AppService;
+  beforeEach(() => {
+    appService = new AppService(prisma as any, registry.audit);
+    (registry as any).users = new UserService(
+      prisma as any, registry.audit, (registry as any).laptopAccounts, appService,
+    );
+  });
+
+  async function seedApp(userId: number, name: string) {
+    return (prisma as any).app.create({ data: { user_id: userId, name } });
+  }
+
+  it('refuses a username change with 409 and touches nothing', async () => {
+    const hash = '$6$rounds=5000$saltsalt$abc';
+    roster.seed({ id: 'carol', display_name: 'Carol', password_hash: hash, created: '20260825T170542Z', created_host: 'laptop' });
+    const user = await makeUser({ username: 'carol', laptop_password_hash: hash, display_name: 'Carol' } as any);
+    await seedApp(user.id, 't009-carol-app');
+    const { agent } = await loginAs('admin@example.com');
+    const before = [...roster.files.keys()];
+
+    const res = await agent.put(`/api/admin/users/${user.id}/credentials`).send({ username: 'caroline' });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe('This user owns 1 app(s); delete them before changing the username');
+    expect((await reload(user.id)).username).toBe('carol');
+    expect(await roster.read('caroline')).toBeNull();
+    expect((await roster.read('carol'))?.password_hash).toBe(hash);
+    expect([...roster.files.keys()]).toEqual(before);
+    expect(await auditEvents('admin_set_username')).toHaveLength(0);
+  });
+
+  it('allows a password-only change and a same-username save while apps exist', async () => {
+    const user = await makeUser({ username: 'dave', display_name: 'Dave' } as any);
+    await seedApp(user.id, 't009-dave-app');
+    const { agent } = await loginAs('admin@example.com');
+    const res = await agent.put(`/api/admin/users/${user.id}/credentials`).send({ password: 'longenough' });
+    expect(res.status, res.text).toBe(200);
+    const same = await agent.put(`/api/admin/users/${user.id}/credentials`).send({ username: 'dave' });
+    expect(same.status, same.text).toBe(200);
+  });
+
+  it('allows setting a first username while apps exist', async () => {
+    const user = await makeUser({ display_name: 'Erin' } as any);
+    await seedApp(user.id, 't009-erin-app');
+    const { agent } = await loginAs('admin@example.com');
+    const res = await agent.put(`/api/admin/users/${user.id}/credentials`).send({ username: 'erin' });
+    expect(res.status, res.text).toBe(200);
+  });
+
+  it('allows the rename once the apps are deleted', async () => {
+    const user = await makeUser({ username: 'frank', display_name: 'Frank' } as any);
+    const a = await seedApp(user.id, 't009-frank-app');
+    const { agent } = await loginAs('admin@example.com');
+    expect((await agent.put(`/api/admin/users/${user.id}/credentials`).send({ username: 'franklin' })).status).toBe(409);
+    await (prisma as any).app.delete({ where: { id: a.id } });
+    const res = await agent.put(`/api/admin/users/${user.id}/credentials`).send({ username: 'franklin' });
+    expect(res.status, res.text).toBe(200);
+    expect((await reload(user.id)).username).toBe('franklin');
   });
 });
