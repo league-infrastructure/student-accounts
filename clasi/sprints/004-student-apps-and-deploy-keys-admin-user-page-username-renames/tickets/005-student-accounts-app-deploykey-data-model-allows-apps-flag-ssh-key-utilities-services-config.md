@@ -2,7 +2,7 @@
 id: '005'
 title: 'Student Accounts: App/DeployKey data model, allows_apps flag, SSH key utilities,
   services, config'
-status: open
+status: in-progress
 use-cases:
 - SUC-001
 - SUC-002
