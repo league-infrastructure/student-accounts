@@ -1,7 +1,7 @@
 ---
 id: '013'
 title: 'Docs: READMEs, student guide, apps-server runbook, end-to-end checklist'
-status: open
+status: in-progress
 use-cases:
 - SUC-001
 - SUC-002
@@ -18,8 +18,8 @@ depends-on:
 - '005'
 - '006'
 - '007'
-- '008'
-- '009'
+- 008
+- 009
 - '010'
 - '011'
 - '012'
