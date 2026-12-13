@@ -1,7 +1,7 @@
 ---
 id: '004'
 title: Student apps and deploy keys, admin user page, username renames
-status: planning-docs
+status: done
 branch: sprint/004-student-apps-and-deploy-keys-admin-user-page-username-renames
 use-cases:
 - SUC-001
