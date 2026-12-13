@@ -1,7 +1,7 @@
 ---
 id: '003'
 title: 'Admin user page: Access panel (role, approval, access switches, account state)'
-status: open
+status: in-progress
 use-cases:
 - SUC-010
 - SUC-011
