@@ -2,7 +2,7 @@
 id: '011'
 title: 'Apps server: git push deploys (git-receive-pack, bare repos, pre-receive hook,
   shared pipeline)'
-status: open
+status: in-progress
 use-cases:
 - SUC-004
 - SUC-009
