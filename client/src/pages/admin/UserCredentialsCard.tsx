@@ -32,6 +32,17 @@ export interface CredentialsState {
   notificationEmail: string | null;
 }
 
+export interface LaptopMoveStatus {
+  state: 'running' | 'done' | 'failed';
+  from: string | null;
+  to: string | null;
+  copied?: number;
+  deleted?: number;
+  failed?: number;
+  error?: string;
+  at: string;
+}
+
 interface SetResult {
   username: string | null;
   password?: string;
@@ -108,6 +119,28 @@ export default function UserCredentialsCard({ userId, userName, embedded }: Prop
     enabled: Number.isFinite(userId),
   });
 
+  const moveKey = ['admin', 'users', userId, 'laptop-move'];
+  const { data: moveData } = useQuery<{ move?: LaptopMoveStatus | null }>({
+    queryKey: moveKey,
+    queryFn: async () => {
+      const res = await fetch(`/api/admin/users/${userId}/laptop-move`);
+      if (!res.ok) throw new Error(await readError(res));
+      return res.json();
+    },
+    enabled: Number.isFinite(userId),
+    refetchInterval: (q) => (q.state.data?.move?.state === 'running' ? 3000 : false),
+  });
+  const move = moveData?.move ?? null;
+
+  async function retryMove() {
+    const res = await run(async () => {
+      const r = await fetch(`/api/admin/users/${userId}/laptop-move/retry`, { method: 'POST' });
+      if (!r.ok) throw new Error(await readError(r));
+      return true;
+    });
+    if (res) await queryClient.invalidateQueries({ queryKey: moveKey });
+  }
+
   const refetch = () =>
     queryClient.invalidateQueries({ queryKey: ['admin', 'users', userId, 'credentials'] });
 
@@ -163,6 +196,7 @@ export default function UserCredentialsCard({ userId, userName, embedded }: Prop
     setUsernameTouched(false);
     showToast(`Username set to ${result.username}`, 'success');
     await refetch();
+    await queryClient.invalidateQueries({ queryKey: moveKey });
   }
 
   async function savePassword() {
@@ -279,6 +313,29 @@ export default function UserCredentialsCard({ userId, userName, embedded }: Prop
         <div style={hintStyle}>
           Laptop login rules: 3–32 lowercase letters, digits and dashes, starting with a letter or digit.
         </div>
+        <div data-testid="rename-warning" style={warnStyle}>
+          Renaming moves this student's laptop files to the new name and locks the old name.
+        </div>
+        {move && (
+          <div data-testid="laptop-move-status" style={{ ...hintStyle, color: '#334155' }}>
+            {move.state === 'running' && <>Moving laptop files from {move.from} to {move.to}…</>}
+            {move.state === 'done' && (
+              <>
+                Laptop files moved from {move.from} to {move.to}: {move.copied ?? 0} copied,{' '}
+                {move.deleted ?? 0} removed from the old name.
+              </>
+            )}
+            {move.state === 'failed' && (
+              <>
+                Moving laptop files from {move.from} to {move.to} failed
+                {move.error ? `: ${move.error}` : ''}.{' '}
+                <button type="button" onClick={retryMove} disabled={busy} style={smallButtonStyle('neutral', busy)}>
+                  Retry
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Password ----------------------------------------------------------- */}
@@ -491,6 +548,16 @@ const errorStyle: React.CSSProperties = {
   padding: '8px 10px',
   borderRadius: 6,
   marginBottom: 10,
+};
+
+const warnStyle: React.CSSProperties = {
+  fontSize: 12,
+  color: '#92400e',
+  background: '#fef3c7',
+  border: '1px solid #fcd34d',
+  borderRadius: 6,
+  padding: '6px 10px',
+  marginTop: 8,
 };
 
 const hintStyle: React.CSSProperties = { fontSize: 12, color: '#94a3b8', marginTop: 6 };

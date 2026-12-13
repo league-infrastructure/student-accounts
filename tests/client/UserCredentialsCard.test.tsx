@@ -338,3 +338,52 @@ describe('UserCredentialsCard — email dialog', () => {
     expect(writes()[1].body).toEqual({ to: 'parent@example.com' });
   });
 });
+
+describe('UserCredentialsCard laptop file move', () => {
+  function setMoveFetch(move: any) {
+    calls = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: any, init?: RequestInit) => {
+        const url = String(input);
+        const method = (init?.method ?? 'GET').toUpperCase();
+        calls.push({ url, method, body: undefined });
+        if (url.endsWith('/laptop-move/retry')) return jsonResponse(202, { started: true });
+        if (url.endsWith('/laptop-move')) return jsonResponse(200, { move });
+        return jsonResponse(200, BASE);
+      }),
+    );
+  }
+
+  it('shows the rename warning', async () => {
+    setMoveFetch(null);
+    renderCard();
+    expect(await screen.findByTestId('rename-warning')).toHaveTextContent(
+      "Renaming moves this student's laptop files to the new name and locks the old name",
+    );
+    expect(screen.queryByTestId('laptop-move-status')).toBeNull();
+  });
+
+  it('shows counts when the move is done', async () => {
+    setMoveFetch({ state: 'done', from: 'old', to: 'alice', copied: 3, deleted: 3, failed: 0, at: 'x' });
+    renderCard();
+    expect(await screen.findByTestId('laptop-move-status')).toHaveTextContent('3 copied');
+  });
+
+  it('shows running state', async () => {
+    setMoveFetch({ state: 'running', from: 'old', to: 'alice', at: 'x' });
+    renderCard();
+    expect(await screen.findByTestId('laptop-move-status')).toHaveTextContent('Moving laptop files');
+  });
+
+  it('shows failure with Retry that POSTs the retry endpoint', async () => {
+    setMoveFetch({ state: 'failed', from: 'old', to: 'alice', error: 'boom', at: 'x' });
+    renderCard();
+    const status = await screen.findByTestId('laptop-move-status');
+    expect(status).toHaveTextContent('failed: boom');
+    fireEvent.click(within(status).getByRole('button', { name: 'Retry' }));
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/laptop-move/retry'))).toBe(true),
+    );
+  });
+});

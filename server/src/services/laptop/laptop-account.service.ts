@@ -36,6 +36,7 @@ import {
   type RosterEntry,
 } from './laptop-roster.client.js';
 import { isValidRosterId } from './roster-ids.js';
+import { moveRosterPrefix, type MoveResult } from './laptop-file-mover.js';
 
 const logger = createLogger('laptop-account');
 
@@ -205,6 +206,7 @@ export class LaptopAccountService {
     user: LaptopUser,
     existing?: RosterEntry | null,
     now: Date = new Date(),
+    renamedFrom?: string,
   ): RosterEntry | null {
     const username = user.username;
     if (!username || !isValidRosterId(username)) return null;
@@ -222,7 +224,8 @@ export class LaptopAccountService {
       managed_by: MANAGED_BY,
       updated: stamp,
     };
-    if (existing?.renamed_from) entry.renamed_from = existing.renamed_from;
+    if (renamedFrom) entry.renamed_from = renamedFrom;
+    else if (existing?.renamed_from) entry.renamed_from = existing.renamed_from;
     return entry;
   }
 
@@ -234,7 +237,11 @@ export class LaptopAccountService {
    * (actor = `actorId`, null for system). On any roster or database error the
    * user is marked dirty for the hourly job and 'failed' is returned.
    */
-  async reconcile(userId: number, actorId: number | null = null): Promise<ReconcileOutcome> {
+  async reconcile(
+    userId: number,
+    actorId: number | null = null,
+    opts: { renamedFrom?: string } = {},
+  ): Promise<ReconcileOutcome> {
     let user: (LaptopUser & { laptop_roster_dirty: boolean }) | null;
     try {
       user = await this.prisma.user.findUnique({ where: { id: userId } });
@@ -256,7 +263,7 @@ export class LaptopAccountService {
 
     try {
       const existing = await this.roster.read(username);
-      const desired = this.desiredEntry(user, existing);
+      const desired = this.desiredEntry(user, existing, new Date(), opts.renamedFrom);
       if (!desired) {
         await this.markClean(user);
         return 'skipped';
@@ -265,7 +272,8 @@ export class LaptopAccountService {
       if (
         existing &&
         existing.password_hash === desired.password_hash &&
-        existing.display_name === desired.display_name
+        existing.display_name === desired.display_name &&
+        (existing.renamed_from ?? null) === (desired.renamed_from ?? null)
       ) {
         await this.markClean(user);
         return 'unchanged';
@@ -343,6 +351,143 @@ export class LaptopAccountService {
     } catch (err) {
       logger.error({ err, userId, id: oldUsername }, '[laptop-account] Could not lock the old roster entry.');
       return 'failed';
+    }
+  }
+
+  /**
+   * Orchestrate an admin rename: write the new entry (`renamed_from: old`),
+   * lock the old one, then move the student's files as an in-process
+   * background job. Nothing here throws into the rename request.
+   *
+   * Returns `{ started: false }` when the old name never had a roster entry
+   * (or the roster cannot be read): nothing to move. Otherwise `job` resolves
+   * when the move finished; the request must not await it. Audits
+   * `laptop_files_move_started|finished|failed`.
+   */
+  async renameRosterId(
+    userId: number,
+    oldId: string,
+    newId: string,
+    actorId: number | null = null,
+  ): Promise<{ started: boolean; job?: Promise<void> }> {
+    if (!isValidRosterId(oldId) || !isValidRosterId(newId) || oldId === newId) {
+      return { started: false };
+    }
+    try {
+      const old = await this.roster.read(oldId);
+      if (!old) return { started: false };
+    } catch (err) {
+      if (!(err instanceof LaptopRosterNotConfiguredError)) {
+        logger.error({ err, userId }, '[laptop-account] Roster read failed at rename; files not moved.');
+      }
+      return { started: false };
+    }
+
+    await this.reconcile(userId, actorId, { renamedFrom: oldId });
+    await this.lockRosterId(oldId, userId, actorId);
+    const job = this.runFileMove(userId, oldId, newId, actorId);
+    return { started: true, job };
+  }
+
+  /** Re-run the idempotent move for a user's last rename. Same audit trail. */
+  async retryFileMove(userId: number, actorId: number | null): Promise<{ started: boolean; job?: Promise<void> }> {
+    const status = await this.latestMoveStatus(userId);
+    if (!status || !status.from || !status.to) return { started: false };
+    return { started: true, job: this.runFileMove(userId, status.from, status.to, actorId) };
+  }
+
+  /**
+   * Latest `laptop_files_move_*` event for the user:
+   * `{ state: 'running' | 'done' | 'failed', from, to, copied?, deleted?, failed?, error?, at }`,
+   * or null when the user was never renamed.
+   */
+  async latestMoveStatus(userId: number): Promise<{
+    state: 'running' | 'done' | 'failed';
+    from: string | null;
+    to: string | null;
+    copied?: number;
+    deleted?: number;
+    failed?: number;
+    error?: string;
+    at: string;
+  } | null> {
+    const event = await this.prisma.auditEvent.findFirst({
+      where: {
+        target_user_id: userId,
+        action: {
+          in: ['laptop_files_move_started', 'laptop_files_move_finished', 'laptop_files_move_failed'],
+        },
+      },
+      orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+    });
+    if (!event) return null;
+    const d = (typeof event.details === 'string' ? JSON.parse(event.details) : event.details) ?? {};
+    const state =
+      event.action === 'laptop_files_move_started'
+        ? 'running'
+        : event.action === 'laptop_files_move_finished'
+          ? 'done'
+          : 'failed';
+    return {
+      state,
+      from: d.from ?? null,
+      to: d.to ?? null,
+      ...(d.copied !== undefined ? { copied: d.copied } : {}),
+      ...(d.deleted !== undefined ? { deleted: d.deleted } : {}),
+      ...(d.failed !== undefined ? { failed: d.failed } : {}),
+      ...(d.error !== undefined ? { error: d.error } : {}),
+      at: new Date(event.created_at).toISOString(),
+    };
+  }
+
+  private async auditMove(
+    userId: number,
+    actorId: number | null,
+    action: string,
+    details: Record<string, unknown>,
+  ): Promise<void> {
+    try {
+      await this.prisma.$transaction(async (tx: any) => {
+        await this.audit.record(tx, {
+          actor_user_id: actorId,
+          action,
+          target_user_id: userId,
+          target_entity_type: 'User',
+          target_entity_id: String(userId),
+          details,
+        });
+      });
+    } catch (err) {
+      logger.error({ err, userId, action }, '[laptop-account] Could not record move audit event.');
+    }
+  }
+
+  private async runFileMove(
+    userId: number,
+    from: string,
+    to: string,
+    actorId: number | null,
+  ): Promise<void> {
+    await this.auditMove(userId, actorId, 'laptop_files_move_started', { from, to });
+    try {
+      const result: MoveResult = await moveRosterPrefix(this.roster, from, to);
+      if (result.failed > 0) {
+        await this.auditMove(userId, actorId, 'laptop_files_move_failed', {
+          from,
+          to,
+          ...result,
+          error: `${result.failed} object(s) could not be moved`,
+        });
+      } else {
+        await this.auditMove(userId, actorId, 'laptop_files_move_finished', { from, to, ...result });
+      }
+    } catch (err) {
+      logger.error({ err, userId, from, to }, '[laptop-account] File move failed.');
+      await this.auditMove(userId, actorId, 'laptop_files_move_failed', {
+        from,
+        to,
+        error: (err as Error).message,
+      });
     }
   }
 

@@ -3,6 +3,8 @@ import {
   GetObjectCommand,
   PutObjectCommand,
   ListObjectsV2Command,
+  CopyObjectCommand,
+  DeleteObjectsCommand,
 } from '@aws-sdk/client-s3';
 import { buildS3Client } from '../spaces/s3-client';
 import { assertValidRosterId } from './roster-ids';
@@ -44,6 +46,19 @@ export interface RosterClient {
   read(id: string): Promise<RosterEntry | null>;
   /** Create or replace the entry for `id`. */
   write(id: string, entry: RosterEntry): Promise<void>;
+  /** Every object whose key starts with `prefix` (paginated internally). */
+  listObjects(prefix: string): Promise<RosterObject[]>;
+  /** Server-side copy within the roster bucket. */
+  copyObject(srcKey: string, dstKey: string): Promise<void>;
+  /** Delete the given keys; returns the keys that could not be deleted. */
+  deleteObjects(keys: string[]): Promise<string[]>;
+}
+
+/** One object under a listed prefix. */
+export interface RosterObject {
+  key: string;
+  size: number;
+  etag: string;
 }
 
 export class LaptopRosterNotConfiguredError extends Error {
@@ -144,6 +159,49 @@ export class LaptopRosterClient implements RosterClient {
       }),
     );
   }
+
+  async listObjects(prefix: string): Promise<RosterObject[]> {
+    const out: RosterObject[] = [];
+    let token: string | undefined;
+    do {
+      const resp = await this.s3.send(
+        new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix, ContinuationToken: token }),
+      );
+      for (const o of resp.Contents ?? []) {
+        if (!o.Key) continue;
+        out.push({ key: o.Key, size: o.Size ?? 0, etag: (o.ETag ?? '').replace(/"/g, '') });
+      }
+      token = resp.IsTruncated ? resp.NextContinuationToken : undefined;
+    } while (token);
+    return out;
+  }
+
+  async copyObject(srcKey: string, dstKey: string): Promise<void> {
+    await this.s3.send(
+      new CopyObjectCommand({
+        Bucket: this.bucket,
+        Key: dstKey,
+        // Keys contain only validated id chars plus file paths; encode each segment.
+        CopySource: `${this.bucket}/${srcKey.split('/').map(encodeURIComponent).join('/')}`,
+        ACL: 'private',
+      }),
+    );
+  }
+
+  async deleteObjects(keys: string[]): Promise<string[]> {
+    const failed: string[] = [];
+    for (let i = 0; i < keys.length; i += 1000) {
+      const batch = keys.slice(i, i + 1000);
+      const resp = await this.s3.send(
+        new DeleteObjectsCommand({
+          Bucket: this.bucket,
+          Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true },
+        }),
+      );
+      for (const e of resp.Errors ?? []) if (e.Key) failed.push(e.Key);
+    }
+    return failed;
+  }
 }
 
 /**
@@ -158,6 +216,15 @@ export class UnconfiguredLaptopRosterClient implements RosterClient {
     throw new LaptopRosterNotConfiguredError();
   }
   async write(_id: string, _entry: RosterEntry): Promise<void> {
+    throw new LaptopRosterNotConfiguredError();
+  }
+  async listObjects(_prefix: string): Promise<RosterObject[]> {
+    throw new LaptopRosterNotConfiguredError();
+  }
+  async copyObject(_s: string, _d: string): Promise<void> {
+    throw new LaptopRosterNotConfiguredError();
+  }
+  async deleteObjects(_keys: string[]): Promise<string[]> {
     throw new LaptopRosterNotConfiguredError();
   }
 }

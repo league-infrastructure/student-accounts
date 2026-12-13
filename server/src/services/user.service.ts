@@ -393,12 +393,14 @@ export class UserService {
     }
 
     if (this.laptopAccounts) {
-      await this.laptopAccounts.reconcile(userId, actorId);
-      // A rename leaves the old roster entry behind: lock it so the old name
-      // can no longer log in at a laptop. The student's synced files stay
-      // under students/<old>/ in the bucket; moving them is a follow-up.
       if (oldUsername && username && oldUsername !== username) {
-        await this.laptopAccounts.lockRosterId(oldUsername, userId, actorId);
+        // Writes the new entry (renamed_from), locks the old one and starts
+        // the file move in the background; never throws, never awaited here.
+        await this.laptopAccounts.renameRosterId(userId, oldUsername, username, actorId);
+        // No old roster entry: still reconcile the new name normally.
+        await this.laptopAccounts.reconcile(userId, actorId);
+      } else {
+        await this.laptopAccounts.reconcile(userId, actorId);
       }
     }
 

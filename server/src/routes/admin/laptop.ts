@@ -97,3 +97,57 @@ adminLaptopRouter.post(
     }
   },
 );
+
+// ---------------------------------------------------------------------------
+// GET  /users/:id/laptop-move        — latest username-rename file move status
+// POST /users/:id/laptop-move/retry  — re-run the (idempotent) move
+// ---------------------------------------------------------------------------
+
+function parseMoveUserId(req: Request): number | null {
+  const raw = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const id = parseInt(raw, 10);
+  return Number.isFinite(id) && id > 0 ? id : null;
+}
+
+adminLaptopRouter.get(
+  '/users/:id/laptop-move',
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const userId = parseMoveUserId(req);
+      if (userId === null) {
+        res.status(400).json({ error: 'Invalid user id' });
+        return;
+      }
+      res.json({ move: await req.services.laptopAccounts.latestMoveStatus(userId) });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+adminLaptopRouter.post(
+  '/users/:id/laptop-move/retry',
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const userId = parseMoveUserId(req);
+      if (userId === null) {
+        res.status(400).json({ error: 'Invalid user id' });
+        return;
+      }
+      if (req.services.laptopRoster instanceof UnconfiguredLaptopRosterClient) {
+        res.status(503).json({ error: new LaptopRosterNotConfiguredError().message });
+        return;
+      }
+      const actorId = (req.session as any).userId as number;
+      const { started } = await req.services.laptopAccounts.retryFileMove(userId, actorId);
+      if (!started) {
+        res.status(404).json({ error: 'No username rename to retry for this user' });
+        return;
+      }
+      // The job runs in the background; the card polls the status endpoint.
+      res.status(202).json({ started: true });
+    } catch (err) {
+      next(err);
+    }
+  },
+);

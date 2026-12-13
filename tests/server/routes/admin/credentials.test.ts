@@ -582,3 +582,44 @@ describe('POST /api/admin/users/:id/credentials/email', () => {
     expect(await auditEvents('credentials_emailed')).toHaveLength(0);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Sprint 004 T004: rename moves laptop files
+// ---------------------------------------------------------------------------
+describe('admin rename moves laptop files', () => {
+  async function waitForMove(agent: ReturnType<typeof request.agent>, userId: number, state: string) {
+    for (let i = 0; i < 50; i++) {
+      const r = await agent.get(`/api/admin/users/${userId}/laptop-move`);
+      if (r.body.move?.state === state) return r.body.move;
+      await new Promise((r2) => setTimeout(r2, 20));
+    }
+    throw new Error(`move never reached ${state}`);
+  }
+
+  it('renames, moves files in the background, exposes status and retry', async () => {
+    const hash = '$6$rounds=5000$saltsalt$abc';
+    roster.seed({ id: 'alice', display_name: 'Alice', password_hash: hash, created: '20260825T170542Z', created_host: 'laptop' });
+    roster.putFile('alice', 'drive/a.txt', 'aa');
+    const user = await makeUser({ username: 'alice', laptop_password_hash: hash, display_name: 'Alice' } as any);
+    const { agent } = await loginAs('admin@example.com');
+
+    const res = await agent.put(`/api/admin/users/${user.id}/credentials`).send({ username: 'alicia' });
+    expect(res.status, res.text).toBe(200);
+
+    const move = await waitForMove(agent, user.id, 'done');
+    expect(move).toMatchObject({ from: 'alice', to: 'alicia', copied: 1, deleted: 1 });
+    expect([...roster.files.keys()]).toEqual(['students/alicia/drive/a.txt']);
+    expect((await roster.read('alicia'))?.renamed_from).toBe('alice');
+    expect((await roster.read('alice'))?.password_hash).toBe('!');
+
+    const retry = await agent.post(`/api/admin/users/${user.id}/laptop-move/retry`);
+    expect(retry.status).toBe(202);
+  });
+
+  it('retry is 404 for a user who was never renamed', async () => {
+    const user = await makeUser({ username: 'bob' } as any);
+    const { agent } = await loginAs('admin@example.com');
+    const res = await agent.post(`/api/admin/users/${user.id}/laptop-move/retry`);
+    expect(res.status).toBe(404);
+  });
+});
