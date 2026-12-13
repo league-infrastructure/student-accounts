@@ -1,7 +1,7 @@
 ---
 id: '003'
 title: 'Admin user page: Access panel (role, approval, access switches, account state)'
-status: in-progress
+status: done
 use-cases:
 - SUC-010
 - SUC-011
@@ -24,12 +24,12 @@ Add the right-column Access panel and make the data it needs available. Role, ap
 
 ## Acceptance Criteria
 
-- [ ] `GET /api/admin/users/:id` additionally returns `allows_oauth_client`, `allows_llm_proxy`, `allows_league_account`, `approval_status`, `is_active`, `created_via`, `notification_email` (camel/snake style as the route already uses). Server test added.
-- [ ] `client/src/pages/admin/UserAccessPanel.tsx`: **Role** segmented control Student | Staff | Admin -> `PUT /api/admin/users/:id { role }` (the call `AdminUsersPanel.setRole` uses); disabled with title "Cannot demote your own account" on the admin's own row and with a last-admin title when the user is the last active admin; confirm "Give <name> full admin access?" before changing to admin; note that Google sign-in may set staff/approved and `ADMIN_EMAILS` wins.
-- [ ] **Approval**: pill + Approve / Deny -> `POST /users/:id/approve` and `/deny-approval`; approve dialog keeps the provisionWorkspace / grantLlmProxy checkboxes.
-- [ ] **Access switches** -> `PATCH /api/admin/users/:id/permissions`: League account, LLM proxy, OAuth client. The switch list is data-driven so ticket 008 adds Apps with one entry. (`allows_laptop_account` is accepted-and-ignored by the route today; no laptop switch is added.) Toggling LLM proxy on grants a key and the LLM card updates without reload.
-- [ ] **Account**: Active/Deactivated with existing soft delete (`DELETE /users/:id`) behind a confirm; cohort select if none is set. Danger zone remains below the panel.
-- [ ] Tests: role change calls PUT after confirm; self row and last admin disabled; switches send PATCH; approve/deny call routes.
+- [x] `GET /api/admin/users/:id` additionally returns `allows_oauth_client`, `allows_llm_proxy`, `allows_league_account`, `approval_status`, `is_active`, `created_via`, `notification_email` (camel/snake style as the route already uses). Server test added.
+- [x] `client/src/pages/admin/UserAccessPanel.tsx`: **Role** segmented control Student | Staff | Admin -> `PUT /api/admin/users/:id { role }` (the call `AdminUsersPanel.setRole` uses); disabled with title "Cannot demote your own account" on the admin's own row and with a last-admin title when the user is the last active admin; confirm "Give <name> full admin access?" before changing to admin; note that Google sign-in may set staff/approved and `ADMIN_EMAILS` wins.
+- [x] **Approval**: pill + Approve / Deny -> `POST /users/:id/approve` and `/deny-approval`; approve dialog keeps the provisionWorkspace / grantLlmProxy checkboxes.
+- [x] **Access switches** -> `PATCH /api/admin/users/:id/permissions`: League account, LLM proxy, OAuth client. The switch list is data-driven so ticket 008 adds Apps with one entry. (`allows_laptop_account` is accepted-and-ignored by the route today; no laptop switch is added.) Toggling LLM proxy on grants a key and the LLM card updates without reload.
+- [x] **Account**: Active/Deactivated with existing soft delete (`DELETE /users/:id`) behind a confirm; cohort select if none is set. Danger zone remains below the panel.
+- [x] Tests: role change calls PUT after confirm; self row and last admin disabled; switches send PATCH; approve/deny call routes.
 
 ## Testing
 

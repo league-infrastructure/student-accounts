@@ -26,6 +26,7 @@ import UserGroupsCard from './UserGroupsCard';
 import UserLlmProxyCard from './UserLlmProxyCard';
 import UserCredentialsCard from './UserCredentialsCard';
 import UserLaptopCard from './UserLaptopCard';
+import UserAccessPanel from './UserAccessPanel';
 import MergeWithDialog from './MergeWithDialog';
 import { AdminCard, Kv, StatusPill, cardStyle } from './ui';
 import { isStudentLeagueEmail, isStaffLeagueEmail } from '../../lib/email-domain';
@@ -64,6 +65,14 @@ interface UserDetail {
   laptop_login_state?: string;
   /** Returned by the detail endpoint once ticket 003 lands; pill hidden until then. */
   approval_status?: string;
+  is_active?: boolean;
+  created_via?: string;
+  notification_email?: string | null;
+  allows_oauth_client?: boolean;
+  allows_llm_proxy?: boolean;
+  allows_league_account?: boolean;
+  is_self?: boolean;
+  is_last_admin?: boolean;
 }
 
 interface Login {
@@ -529,8 +538,12 @@ export default function UserDetailPanel() {
         {/* Right column (sticky)                                             */}
         {/* ================================================================ */}
         <aside className="user-page-side" data-testid="user-side-column">
-          {/* Slot for the Access panel (sprint 004 ticket 003). */}
-          <div data-slot="access" data-testid="access-slot" />
+          <div data-slot="access" data-testid="access-slot">
+            <UserAccessPanel
+              user={{ ...user, displayName: prettifyNameFromUser() }}
+              onChanged={refresh}
+            />
+          </div>
 
           {isStudent && (
             <AdminCard title="Danger Zone" danger testId="danger-zone">

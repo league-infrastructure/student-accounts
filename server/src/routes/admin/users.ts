@@ -32,6 +32,19 @@ adminUsersRouter.get('/users/:id', async (req, res, next) => {
       cohort: user.cohort ? { id: user.cohort.id, name: user.cohort.name } : null,
       createdAt: user.created_at,
       updatedAt: user.updated_at,
+      // Access panel fields (sprint 004 T003).
+      allows_oauth_client: user.allows_oauth_client,
+      allows_llm_proxy: user.allows_llm_proxy,
+      allows_league_account: user.allows_league_account,
+      approval_status: user.approval_status,
+      is_active: user.is_active,
+      created_via: user.created_via,
+      notification_email: user.notification_email ?? null,
+      // Role-control guards, computed for the requesting admin.
+      is_self: id === ((req.session as any).userId as number),
+      is_last_admin:
+        user.role === 'admin' &&
+        (await prisma.user.count({ where: { role: 'admin', is_active: true } })) <= 1,
       // Laptop login (sprint 002 "laptop accounts" T006): what the admin
       // detail card shows. laptop_login_state is LaptopAccountService.stateFor.
       username: (user as any).username ?? null,
@@ -139,10 +152,11 @@ adminUsersRouter.put('/users/:id', async (req, res, next) => {
     const id = parseInt(req.params.id, 10);
     if (isNaN(id)) return res.status(400).json({ error: 'Invalid user id' });
 
-    const { email, displayName, role } = req.body as {
+    const { email, displayName, role, cohortId } = req.body as {
       email?: string;
       displayName?: string;
       role?: string;
+      cohortId?: number;
     };
     const actorId = (req.session as any).userId as number;
 
@@ -170,7 +184,13 @@ adminUsersRouter.put('/users/:id', async (req, res, next) => {
       }
     }
 
-    const user = await req.services.users.update(id, { email, displayName, role });
+    if (cohortId !== undefined && !Number.isInteger(cohortId)) {
+      return res.status(400).json({ error: 'cohortId must be an integer' });
+    }
+    let user = await req.services.users.update(id, { email, displayName, role });
+    if (cohortId !== undefined) {
+      user = await req.services.users.updateCohort(id, cohortId, actorId);
+    }
     adminBus.notify('users');
     userBus.notifyUser(id);
     // A new display name belongs in the laptop roster entry too; never throws.
