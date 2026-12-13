@@ -2,7 +2,7 @@
 id: '010'
 title: 'Apps server: AuthorizedKeysCommand, platform env file, sshd drop-in, app-scoped
   forced command'
-status: open
+status: in-progress
 use-cases:
 - SUC-006
 - SUC-009
