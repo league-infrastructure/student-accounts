@@ -27,6 +27,7 @@ import UserLlmProxyCard from './UserLlmProxyCard';
 import UserCredentialsCard from './UserCredentialsCard';
 import UserLaptopCard from './UserLaptopCard';
 import MergeWithDialog from './MergeWithDialog';
+import { AdminCard, Kv, StatusPill, cardStyle } from './ui';
 import { isStudentLeagueEmail, isStaffLeagueEmail } from '../../lib/email-domain';
 
 // ---------------------------------------------------------------------------
@@ -61,6 +62,8 @@ interface UserDetail {
   username?: string | null;
   laptop_roster_dirty?: boolean;
   laptop_login_state?: string;
+  /** Returned by the detail endpoint once ticket 003 lands; pill hidden until then. */
+  approval_status?: string;
 }
 
 interface Login {
@@ -274,11 +277,19 @@ export default function UserDetailPanel() {
   // Render
   // -------------------------------------------------------------------------
 
+  const hasStudentRow = isStudent || studentEmails.length > 0;
+
+  async function impersonate() {
+    if (!user) return;
+    await run(async () => {
+      await apiPost(`/api/users/${user.id}/impersonate`);
+      window.location.assign('/');
+    });
+  }
+
   return (
     <div style={pageStyle}>
-      <button style={backButtonStyle} onClick={() => navigate('/users')}>
-        ← Back to Users
-      </button>
+      <style>{layoutCss}</style>
 
       {actionError && (
         <div style={actionErrorStyle} role="alert">
@@ -293,16 +304,29 @@ export default function UserDetailPanel() {
       )}
 
       {/* ================================================================== */}
-      {/* 1. Identity                                                         */}
+      {/* Header band (full width)                                            */}
       {/* ================================================================== */}
-      <section style={cardStyle}>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
-          <h1 style={{ margin: 0, fontSize: 22 }}>{prettifyNameFromUser()}</h1>
-          <span style={roleBadgeStyle(role)}>{role || 'student'}</span>
-          {user.cohort && (
-            <span style={{ color: '#64748b', fontSize: 13 }}>· cohort: {user.cohort.name}</span>
-          )}
-          <span style={{ marginLeft: 'auto' }}>
+      <section data-testid="user-header" style={{ ...cardStyle, marginBottom: 20 }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+          <div style={{ flex: '1 1 320px', minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+              <h1 style={{ margin: 0, fontSize: 22 }}>{prettifyNameFromUser()}</h1>
+              <span style={roleBadgeStyle(role)}>{role || 'student'}</span>
+              {user.approval_status && (
+                <span data-testid="approval-pill"><StatusPill status={user.approval_status} /></span>
+              )}
+              {user.cohort && (
+                <span style={{ color: '#64748b', fontSize: 13 }}>· cohort: {user.cohort.name}</span>
+              )}
+              <span style={{ color: '#64748b', fontSize: 13 }}>
+                · created {formatDate(user.createdAt)}
+              </span>
+            </div>
+            <div data-testid="user-emails" style={{ marginTop: 8, fontSize: 13, color: '#0f172a', display: 'flex', flexWrap: 'wrap', gap: '2px 14px' }}>
+              {emails.map((e) => (<span key={e.toLowerCase()}>{e}</span>))}
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             {/* Admin manual merge (sprint 002 "laptop accounts" T008) */}
             <MergeWithDialog
               userId={user.id}
@@ -312,225 +336,214 @@ export default function UserDetailPanel() {
                 navigate(`/users/${survivorId}`);
               }}
             />
-          </span>
-        </div>
-        <div style={{ marginTop: 10, fontSize: 13 }}>
-          <div style={{ color: '#64748b', marginBottom: 4 }}>Email addresses</div>
-          <ul style={{ margin: 0, paddingLeft: 20, color: '#0f172a' }}>
-            {emails.map((e) => (<li key={e.toLowerCase()}>{e}</li>))}
-          </ul>
+            <button style={headerButtonStyle} disabled={busy} onClick={() => void impersonate()}>
+              Impersonate
+            </button>
+            <button style={headerButtonStyle} onClick={() => navigate('/users')}>
+              ← Back to Users
+            </button>
+          </div>
         </div>
       </section>
 
-      {/* ================================================================== */}
-      {/* 1a. Credentials (sprint 002 "laptop accounts" T005)                 */}
-      {/* ================================================================== */}
-      <UserCredentialsCard
-        userId={user.id}
-        userName={prettifyNameFromUser()}
-      />
+      <div className="user-page-grid">
+        {/* ================================================================ */}
+        {/* Left column                                                       */}
+        {/* ================================================================ */}
+        <div className="user-page-main" data-testid="user-main-column">
+          <AdminCard title="Sign-in & laptop" sectionKey="signin-laptop">
+            <UserCredentialsCard
+              embedded
+              userId={user.id}
+              userName={prettifyNameFromUser()}
+            />
+            <div style={{ borderTop: '1px solid #e2e8f0', marginTop: 4, paddingTop: 12 }}>
+              <UserLaptopCard
+                embedded
+                userId={user.id}
+                userName={prettifyNameFromUser()}
+              />
+            </div>
+          </AdminCard>
 
-      {/* ================================================================== */}
-      {/* 1a'. Laptop login (sprint 002 "laptop accounts" T006)               */}
-      {/* ================================================================== */}
-      <UserLaptopCard
-        userId={user.id}
-        userName={prettifyNameFromUser()}
-      />
+          <AdminCard title="Accounts" sectionKey="accounts" testId="accounts-card">
+            {/* External Google (read-only; only if present) */}
+            {externalGoogleLogin && (
+              <AccountRow kind="External Google" testId="account-row-external-google">
+                <Kv k="Email" v={externalGoogleLogin.providerEmail ?? '—'} />
+                <Kv k="Google ID" v={externalGoogleLogin.providerUserId} />
+                <div style={mutedHintStyle}>Managed by Google — no admin action available here.</div>
+              </AccountRow>
+            )}
 
-      {/* ================================================================== */}
-      {/* 1b. Groups (Sprint 012 T006)                                         */}
-      {/* ================================================================== */}
-      <UserGroupsCard
-        userId={user.id}
-        userName={prettifyNameFromUser()}
-      />
+            {/* League staff (read-only; only if present) */}
+            {leagueStaffEmails.length > 0 && (
+              <AccountRow kind="League (staff)" testId="account-row-league">
+                {leagueStaffEmails.map((e) => (<div key={e} style={{ fontFamily: 'monospace' }}>{e}</div>))}
+                <div style={mutedHintStyle}>Managed in Google Workspace — no admin action available here.</div>
+              </AccountRow>
+            )}
 
-      {/* ================================================================== */}
-      {/* 1c. LLM Proxy access (Sprint 013 T005)                               */}
-      {/* ================================================================== */}
-      <UserLlmProxyCard
-        userId={user.id}
-        userName={prettifyNameFromUser()}
-      />
-
-      {/* ================================================================== */}
-      {/* 2. External Google (read-only; only if present)                     */}
-      {/* ================================================================== */}
-      {externalGoogleLogin && (
-        <AccountCard title="External Google">
-          <Kv k="Email" v={externalGoogleLogin.providerEmail ?? '—'} />
-          <Kv k="Google ID" v={externalGoogleLogin.providerUserId} />
-          <div style={mutedHintStyle}>Managed by Google — no admin action available here.</div>
-        </AccountCard>
-      )}
-
-      {/* ================================================================== */}
-      {/* 3. League (read-only; only if present)                              */}
-      {/* ================================================================== */}
-      {leagueStaffEmails.length > 0 && (
-        <AccountCard title="League (staff)">
-          {leagueStaffEmails.map((e) => (<div key={e} style={{ fontFamily: 'monospace' }}>{e}</div>))}
-          <div style={mutedHintStyle}>Managed in Google Workspace — no admin action available here.</div>
-        </AccountCard>
-      )}
-
-      {/* ================================================================== */}
-      {/* 4. Student account (add / unsuspend / delete)                        */}
-      {/* ================================================================== */}
-      {(isStudent || studentEmails.length > 0) && (
-        <AccountCard title="Student account">
-          {studentEmails.length > 0 ? (
-            <>
-              {studentEmails.map((e) => (<div key={e} style={{ fontFamily: 'monospace' }}>{e}</div>))}
-              {studentWorkspaceAcct ? (
-                <>
-                  <Kv k="Status" v={<StatusPill status={studentWorkspaceAcct.status} />} />
-                  <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-                    {studentWorkspaceAcct.status === 'suspended' && (
-                      <ActionButton
-                        variant="primary"
-                        disabled={busy}
-                        onClick={() => unsuspendExternal(studentWorkspaceAcct, 'student account')}
-                      >
-                        Unsuspend Student Account
-                      </ActionButton>
+            {/* Student Workspace (add / unsuspend / delete) */}
+            {hasStudentRow && (
+              <AccountRow kind="Student Workspace" testId="account-row-student">
+                {studentEmails.length > 0 ? (
+                  <>
+                    {studentEmails.map((e) => (<div key={e} style={{ fontFamily: 'monospace' }}>{e}</div>))}
+                    {studentWorkspaceAcct ? (
+                      <>
+                        <Kv k="Status" v={<StatusPill status={studentWorkspaceAcct.status} />} />
+                        <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+                          {studentWorkspaceAcct.status === 'suspended' && (
+                            <ActionButton
+                              variant="primary"
+                              disabled={busy}
+                              onClick={() => unsuspendExternal(studentWorkspaceAcct, 'student account')}
+                            >
+                              Unsuspend Student Account
+                            </ActionButton>
+                          )}
+                          <ActionButton
+                            variant="danger"
+                            disabled={busy || studentWorkspaceAcct.status === 'removed'}
+                            onClick={() => removeExternal(
+                              studentWorkspaceAcct,
+                              'student account',
+                              'The Google Workspace account will be suspended now and hard-deleted after 3 days.',
+                            )}
+                          >
+                            Delete Student Account
+                          </ActionButton>
+                        </div>
+                      </>
+                    ) : (
+                      <div style={mutedHintStyle}>
+                        Synced from Google; not tracked as an app-managed account.
+                      </div>
                     )}
+                  </>
+                ) : (
+                  <>
+                    <div style={{ color: '#64748b', fontStyle: 'italic', marginBottom: 10 }}>
+                      No student account yet.
+                    </div>
+                    <ActionButton
+                      variant="primary"
+                      disabled={busy || !user.cohort}
+                      title={user.cohort ? undefined : 'Assign a cohort before creating a student account.'}
+                      onClick={provisionStudent}
+                    >
+                      + Add Student Account
+                    </ActionButton>
+                  </>
+                )}
+              </AccountRow>
+            )}
+
+            {/* Pike13 (read-only; only if linked) */}
+            {pike13Data?.present === true && (
+              <AccountRow kind="Pike13" testId="account-row-pike13">
+                {'error' in pike13Data ? (
+                  <div style={{ color: '#b45309' }}>Pike13 data unavailable: {pike13Data.error}</div>
+                ) : (
+                  <>
+                    <Kv k="Name" v={`${pike13Data.person.first_name} ${pike13Data.person.last_name}`} />
+                    <Kv k="Email" v={pike13Data.person.email} />
+                    {pike13Data.person.phone && <Kv k="Phone" v={pike13Data.person.phone} />}
+                    {pike13Data.person.status && <Kv k="Status" v={pike13Data.person.status} />}
+                    <Kv k="Pike13 ID" v={String(pike13Data.person.id)} />
+                    <div style={mutedHintStyle}>Managed in Pike13 — no admin action available here.</div>
+                  </>
+                )}
+              </AccountRow>
+            )}
+
+            {/* Claude */}
+            <AccountRow kind="Claude" testId="account-row-claude" last>
+              {claudeAcct ? (
+                <>
+                  <Kv k="Status" v={<StatusPill status={claudeAcct.status} />} />
+                  <Kv k="Anthropic ID" v={claudeAcct.externalId ?? '—'} />
+                  {claudeAcct.status === 'suspended' &&
+                    claudeAcct.externalId &&
+                    !claudeAcct.externalId.startsWith('invite_') && (
+                      <div style={mutedHintStyle}>
+                        Claude user accounts can't be un-suspended — delete this account
+                        and re-invite with + Add Claude Account.
+                      </div>
+                    )}
+                  <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+                    {claudeAcct.status === 'suspended' &&
+                      claudeAcct.externalId?.startsWith('invite_') && (
+                        <ActionButton
+                          variant="primary"
+                          disabled={busy}
+                          onClick={() => unsuspendExternal(claudeAcct, 'Claude account')}
+                        >
+                          Unsuspend Claude
+                        </ActionButton>
+                      )}
+                    <ActionButton
+                      variant="warning"
+                      disabled={busy || claudeAcct.status !== 'active'}
+                      onClick={() => suspendExternal(claudeAcct, 'Claude account')}
+                    >
+                      Disable Claude
+                    </ActionButton>
                     <ActionButton
                       variant="danger"
-                      disabled={busy || studentWorkspaceAcct.status === 'removed'}
-                      onClick={() => removeExternal(
-                        studentWorkspaceAcct,
-                        'student account',
-                        'The Google Workspace account will be suspended now and hard-deleted after 3 days.',
-                      )}
+                      disabled={busy}
+                      onClick={() => removeExternal(claudeAcct, 'Claude account')}
                     >
-                      Delete Student Account
+                      Delete Claude
                     </ActionButton>
                   </div>
                 </>
               ) : (
-                <div style={mutedHintStyle}>
-                  Synced from Google; not tracked as an app-managed account.
-                </div>
-              )}
-            </>
-          ) : (
-            <>
-              <div style={{ color: '#64748b', fontStyle: 'italic', marginBottom: 10 }}>
-                No student account yet.
-              </div>
-              <ActionButton
-                variant="primary"
-                disabled={busy || !user.cohort}
-                title={user.cohort ? undefined : 'Assign a cohort before creating a student account.'}
-                onClick={provisionStudent}
-              >
-                + Add Student Account
-              </ActionButton>
-            </>
-          )}
-        </AccountCard>
-      )}
-
-      {/* ================================================================== */}
-      {/* 5. Pike13 (read-only; only if linked)                                */}
-      {/* ================================================================== */}
-      {pike13Data?.present === true && (
-        <AccountCard title="Pike13">
-          {'error' in pike13Data ? (
-            <div style={{ color: '#b45309' }}>Pike13 data unavailable: {pike13Data.error}</div>
-          ) : (
-            <>
-              <Kv k="Name" v={`${pike13Data.person.first_name} ${pike13Data.person.last_name}`} />
-              <Kv k="Email" v={pike13Data.person.email} />
-              {pike13Data.person.phone && <Kv k="Phone" v={pike13Data.person.phone} />}
-              {pike13Data.person.status && <Kv k="Status" v={pike13Data.person.status} />}
-              <Kv k="Pike13 ID" v={String(pike13Data.person.id)} />
-              <div style={mutedHintStyle}>Managed in Pike13 — no admin action available here.</div>
-            </>
-          )}
-        </AccountCard>
-      )}
-
-      {/* ================================================================== */}
-      {/* 6. Claude                                                            */}
-      {/* ================================================================== */}
-      <AccountCard title="Claude">
-        {claudeAcct ? (
-          <>
-            <Kv k="Status" v={<StatusPill status={claudeAcct.status} />} />
-            <Kv k="Anthropic ID" v={claudeAcct.externalId ?? '—'} />
-            {claudeAcct.status === 'suspended' &&
-              claudeAcct.externalId &&
-              !claudeAcct.externalId.startsWith('invite_') && (
-                <div style={mutedHintStyle}>
-                  Claude user accounts can't be un-suspended — delete this account
-                  and re-invite with + Add Claude Account.
-                </div>
-              )}
-            <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-              {claudeAcct.status === 'suspended' &&
-                claudeAcct.externalId?.startsWith('invite_') && (
-                  <ActionButton
-                    variant="primary"
-                    disabled={busy}
-                    onClick={() => unsuspendExternal(claudeAcct, 'Claude account')}
-                  >
-                    Unsuspend Claude
+                <>
+                  {claudeRemoved && (
+                    <div style={{ color: '#64748b', fontSize: 12, marginBottom: 6 }}>
+                      Previously removed — re-invite below.
+                    </div>
+                  )}
+                  <div style={{ color: '#64748b', fontStyle: 'italic', marginBottom: 10 }}>
+                    No Claude account.
+                  </div>
+                  <ActionButton variant="primary" disabled={busy} onClick={provisionClaude}>
+                    + Add Claude Account
                   </ActionButton>
-                )}
-              <ActionButton
-                variant="warning"
-                disabled={busy || claudeAcct.status !== 'active'}
-                onClick={() => suspendExternal(claudeAcct, 'Claude account')}
-              >
-                Disable Claude
-              </ActionButton>
-              <ActionButton
-                variant="danger"
-                disabled={busy}
-                onClick={() => removeExternal(claudeAcct, 'Claude account')}
-              >
-                Delete Claude
-              </ActionButton>
-            </div>
-          </>
-        ) : (
-          <>
-            {claudeRemoved && (
-              <div style={{ color: '#64748b', fontSize: 12, marginBottom: 6 }}>
-                Previously removed — re-invite below.
-              </div>
-            )}
-            <div style={{ color: '#64748b', fontStyle: 'italic', marginBottom: 10 }}>
-              No Claude account.
-            </div>
-            <ActionButton
-              variant="primary"
-              disabled={busy}
-              onClick={provisionClaude}
-            >
-              + Add Claude Account
-            </ActionButton>
-          </>
-        )}
-      </AccountCard>
+                </>
+              )}
+            </AccountRow>
+          </AdminCard>
 
-      {/* ================================================================== */}
-      {/* 7. Danger zone                                                       */}
-      {/* ================================================================== */}
-      {isStudent && (
-        <section style={dangerZoneStyle}>
-          <h3 style={{ margin: '0 0 6px', color: '#b91c1c', fontSize: 14 }}>Danger Zone</h3>
-          <p style={{ margin: '0 0 10px', fontSize: 13, color: '#475569' }}>
-            Deprovision removes all active Workspace and Claude accounts for this student. Pike13 and external Google logins are not touched.
-          </p>
-          <ActionButton variant="danger" disabled={busy} onClick={deprovision}>
-            Deprovision Student
-          </ActionButton>
-        </section>
-      )}
+          {/* Slot for the Apps card (sprint 004 ticket 008). */}
+          <div data-slot="apps" data-testid="apps-slot" />
+
+          <UserLlmProxyCard userId={user.id} userName={prettifyNameFromUser()} />
+
+          <UserGroupsCard userId={user.id} userName={prettifyNameFromUser()} />
+        </div>
+
+        {/* ================================================================ */}
+        {/* Right column (sticky)                                             */}
+        {/* ================================================================ */}
+        <aside className="user-page-side" data-testid="user-side-column">
+          {/* Slot for the Access panel (sprint 004 ticket 003). */}
+          <div data-slot="access" data-testid="access-slot" />
+
+          {isStudent && (
+            <AdminCard title="Danger Zone" danger testId="danger-zone">
+              <p style={{ margin: '0 0 10px', fontSize: 13, color: '#475569' }}>
+                Deprovision removes all active Workspace and Claude accounts for this student. Pike13 and external Google logins are not touched.
+              </p>
+              <ActionButton variant="danger" disabled={busy} onClick={deprovision}>
+                Deprovision Student
+              </ActionButton>
+            </AdminCard>
+          )}
+        </aside>
+      </div>
     </div>
   );
 }
@@ -539,35 +552,35 @@ export default function UserDetailPanel() {
 // Small presentational helpers
 // ---------------------------------------------------------------------------
 
-function AccountCard({ title, children }: { title: string; children: React.ReactNode }) {
+function AccountRow({
+  kind,
+  testId,
+  last,
+  children,
+}: {
+  kind: string;
+  testId: string;
+  last?: boolean;
+  children: React.ReactNode;
+}) {
   return (
-    <section style={cardStyle}>
-      <h2 style={cardTitleStyle}>{title}</h2>
+    <div
+      data-testid={testId}
+      style={{
+        padding: '10px 0',
+        borderBottom: last ? 'none' : '1px solid #f1f5f9',
+        fontSize: 13,
+      }}
+    >
+      <div style={{ fontWeight: 600, color: '#0f172a', marginBottom: 4 }}>{kind}</div>
       {children}
-    </section>
-  );
-}
-
-function Kv({ k, v }: { k: string; v: React.ReactNode }) {
-  return (
-    <div style={{ display: 'flex', gap: 8, fontSize: 13, marginBottom: 2 }}>
-      <div style={{ color: '#64748b', minWidth: 100 }}>{k}</div>
-      <div style={{ color: '#0f172a' }}>{v}</div>
     </div>
   );
 }
 
-function StatusPill({ status }: { status: string }) {
-  const c =
-    status === 'active' ? { bg: '#d1fae5', fg: '#065f46' }
-    : status === 'pending' ? { bg: '#fef3c7', fg: '#92400e' }
-    : status === 'suspended' ? { bg: '#fed7aa', fg: '#9a3412' }
-    : { bg: '#e2e8f0', fg: '#475569' };
-  return (
-    <span style={{ fontSize: 11, padding: '2px 8px', background: c.bg, color: c.fg, borderRadius: 999, fontWeight: 600 }}>
-      {status}
-    </span>
-  );
+function formatDate(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toISOString().slice(0, 10);
 }
 
 type ButtonVariant = 'primary' | 'warning' | 'danger';
@@ -622,42 +635,28 @@ function roleBadgeStyle(role: string): React.CSSProperties {
 // Styles
 // ---------------------------------------------------------------------------
 
-const pageStyle: React.CSSProperties = { maxWidth: 780 };
-const cardStyle: React.CSSProperties = {
+const pageStyle: React.CSSProperties = { maxWidth: 1440 };
+const layoutCss = `
+.user-page-grid { display: flex; flex-direction: column; gap: 20px; }
+.user-page-side { order: -1; }
+@media (min-width: 1100px) {
+  .user-page-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; align-items: start; }
+  .user-page-side { order: 0; position: sticky; top: 16px; }
+}
+`;
+const headerButtonStyle: React.CSSProperties = {
   background: '#fff',
-  border: '1px solid #e2e8f0',
-  borderRadius: 8,
-  padding: '16px 18px',
-  marginBottom: 14,
-  boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
-};
-const cardTitleStyle: React.CSSProperties = {
-  margin: '0 0 10px',
-  fontSize: 14,
-  fontWeight: 700,
-  color: '#0f172a',
-  textTransform: 'uppercase',
-  letterSpacing: '0.05em',
-};
-const dangerZoneStyle: React.CSSProperties = {
-  ...cardStyle,
-  border: '1px solid #fecaca',
-  background: '#fef2f2',
+  border: '1px solid #cbd5e1',
+  borderRadius: 6,
+  padding: '6px 12px',
+  cursor: 'pointer',
+  fontSize: 13,
 };
 const mutedHintStyle: React.CSSProperties = {
   marginTop: 8,
   fontSize: 12,
   color: '#94a3b8',
   fontStyle: 'italic',
-};
-const backButtonStyle: React.CSSProperties = {
-  background: 'none',
-  border: '1px solid #e2e8f0',
-  borderRadius: 6,
-  padding: '4px 10px',
-  cursor: 'pointer',
-  marginBottom: 14,
-  fontSize: 13,
 };
 const loadingStyle: React.CSSProperties = { color: '#64748b' };
 const errorStyle: React.CSSProperties = { color: '#dc2626' };

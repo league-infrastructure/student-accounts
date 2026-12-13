@@ -14,7 +14,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import UserDetailPanel from '../../../../client/src/pages/admin/UserDetailPanel';
@@ -203,6 +203,83 @@ describe('UserDetailPanel', () => {
         expect(screen.getByRole('button', { name: /disable claude/i })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /delete claude/i })).toBeInTheDocument();
       });
+    });
+  });
+
+  // --------------------------------------------------------------------------
+  // Layout (sprint 004 T002)
+  // --------------------------------------------------------------------------
+
+  describe('two-column layout', () => {
+    beforeEach(() => window.localStorage.clear());
+
+    it('renders header band, both columns, and the slots', async () => {
+      const user = makeUser({ role: 'student', externalAccounts: [ACTIVE_WORKSPACE_ACCOUNT] });
+      renderPanel(123, userDetailFetch(user));
+      await waitFor(() => expect(screen.getByTestId('user-header')).toBeInTheDocument());
+      const side = screen.getByTestId('user-side-column');
+      expect(screen.getByTestId('user-main-column')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Impersonate/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Back to Users/ })).toBeInTheDocument();
+      expect(screen.getByTestId('apps-slot')).toBeInTheDocument();
+      expect(screen.getByTestId('credentials-card')).toBeInTheDocument();
+      expect(screen.getByTestId('laptop-card')).toBeInTheDocument();
+      expect(screen.getByTestId('llm-proxy-card')).toBeInTheDocument();
+      expect(side).toContainElement(screen.getByTestId('danger-zone'));
+    });
+
+    it('omits the danger zone for non-students', async () => {
+      renderPanel(123, userDetailFetch(makeUser({ role: 'staff' })));
+      await waitFor(() => expect(screen.getByTestId('user-header')).toBeInTheDocument());
+      expect(screen.queryByTestId('danger-zone')).not.toBeInTheDocument();
+    });
+
+    it('lists all emails in the header band', async () => {
+      renderPanel(123, userDetailFetch(makeUser({ role: 'student' })));
+      await waitFor(() => expect(screen.getByTestId('user-emails')).toBeInTheDocument());
+      expect(screen.getByTestId('user-emails')).toHaveTextContent('student@example.com');
+      expect(screen.getByTestId('user-emails')).toHaveTextContent('student@gmail.com');
+    });
+
+    it('collapse state for the Accounts card persists across remounts', async () => {
+      const user = makeUser({ role: 'student' });
+      const first = renderPanel(123, userDetailFetch(user));
+      await waitFor(() => expect(screen.getByTestId('accounts-card')).toBeInTheDocument());
+      expect(screen.getByTestId('account-row-claude')).toBeInTheDocument();
+      fireEvent.click(within(screen.getByTestId('accounts-card')).getByTestId('card-title-toggle'));
+      expect(screen.queryByTestId('account-row-claude')).not.toBeInTheDocument();
+      first.unmount();
+
+      renderPanel(123, userDetailFetch(user));
+      await waitFor(() => expect(screen.getByTestId('accounts-card')).toBeInTheDocument());
+      expect(screen.queryByTestId('account-row-claude')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Accounts card rows', () => {
+    beforeEach(() => window.localStorage.clear());
+
+    it('renders a row per applicable kind and hides absent read-only kinds', async () => {
+      const user = makeUser({
+        role: 'student',
+        externalAccounts: [ACTIVE_WORKSPACE_ACCOUNT, ACTIVE_CLAUDE_ACCOUNT],
+      });
+      renderPanel(123, userDetailFetch(user));
+      await waitFor(() => expect(screen.getByTestId('accounts-card')).toBeInTheDocument());
+      expect(screen.getByTestId('account-row-external-google')).toBeInTheDocument();
+      expect(screen.getByTestId('account-row-claude')).toBeInTheDocument();
+      expect(screen.getByTestId('account-row-student')).toBeInTheDocument();
+      expect(screen.queryByTestId('account-row-pike13')).not.toBeInTheDocument();
+      // The fixture workspace address is on the staff domain.
+      expect(screen.getByTestId('account-row-league')).toBeInTheDocument();
+    });
+
+    it('shows a League staff row with a muted note for staff-domain emails', async () => {
+      const user = makeUser({ role: 'staff', email: 'teacher@jointheleague.org', logins: [] });
+      renderPanel(123, userDetailFetch(user));
+      await waitFor(() => expect(screen.getByTestId('account-row-league')).toBeInTheDocument());
+      expect(screen.getByTestId('account-row-league')).toHaveTextContent('no admin action available');
+      expect(screen.queryByTestId('account-row-student')).not.toBeInTheDocument();
     });
   });
 });

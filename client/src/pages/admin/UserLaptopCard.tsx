@@ -24,6 +24,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '../../context/ToastContext';
+import { EmbeddableCard } from './ui';
 
 export type LaptopLoginStateName =
   | 'ready'
@@ -50,6 +51,8 @@ interface PushResult {
 interface Props {
   userId: number;
   userName?: string;
+  /** Render without card chrome (inside a shared AdminCard). */
+  embedded?: boolean;
 }
 
 /** One line per state, for an instructor. */
@@ -93,7 +96,7 @@ async function readError(res: Response): Promise<string> {
   return (body as { error?: string }).error ?? `HTTP ${res.status}`;
 }
 
-export default function UserLaptopCard({ userId, userName }: Props) {
+export default function UserLaptopCard({ userId, userName, embedded }: Props) {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
 
@@ -149,8 +152,7 @@ export default function UserLaptopCard({ userId, userName }: Props) {
   const ready = !!detail && typeof detail.laptop_login_state === 'string';
 
   return (
-    <section data-testid="laptop-card" style={cardStyle}>
-      <h2 style={cardTitleStyle}>Laptop login</h2>
+    <EmbeddableCard embedded={embedded} testId="laptop-card" title="Laptop login" sectionKey="laptop">
 
       {err && (
         <div role="alert" style={errorStyle}>
@@ -195,7 +197,7 @@ export default function UserLaptopCard({ userId, userName }: Props) {
           )}
         </>
       )}
-    </section>
+    </EmbeddableCard>
   );
 }
 
@@ -242,23 +244,7 @@ function smallButtonStyle(variant: 'primary' | 'neutral', disabled = false): Rea
   };
 }
 
-const cardStyle: React.CSSProperties = {
-  background: '#fff',
-  border: '1px solid #e2e8f0',
-  borderRadius: 8,
-  padding: '16px 18px',
-  marginBottom: 14,
-  boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
-};
 
-const cardTitleStyle: React.CSSProperties = {
-  margin: '0 0 10px',
-  fontSize: 14,
-  fontWeight: 700,
-  color: '#0f172a',
-  textTransform: 'uppercase',
-  letterSpacing: '0.05em',
-};
 
 const errorStyle: React.CSSProperties = {
   fontSize: 13,

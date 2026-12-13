@@ -21,6 +21,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { LlmProxyGrantModal } from '../../components/LlmProxyGrantModal';
+import { AdminCard } from './ui';
 import AdminLlmProxyFigures, {
   adminLlmProxyQueryKey,
   STATUS_LABEL,
@@ -100,8 +101,7 @@ export default function UserLlmProxyCard({ userId, userName }: Props) {
   }
 
   return (
-    <section data-testid="llm-proxy-card" style={cardStyle}>
-      <h2 style={cardTitleStyle}>LLM Proxy</h2>
+    <AdminCard title="LLM Proxy" sectionKey="llm-proxy" testId="llm-proxy-card">
 
       {err && (
         <div role="alert" style={errorStyle}>
@@ -173,7 +173,7 @@ export default function UserLlmProxyCard({ userId, userName }: Props) {
           />
         </>
       )}
-    </section>
+    </AdminCard>
   );
 }
 
@@ -222,23 +222,7 @@ function buttonStyle(
   };
 }
 
-const cardStyle: React.CSSProperties = {
-  background: '#fff',
-  border: '1px solid #e2e8f0',
-  borderRadius: 8,
-  padding: '16px 18px',
-  marginBottom: 14,
-  boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
-};
 
-const cardTitleStyle: React.CSSProperties = {
-  margin: '0 0 10px',
-  fontSize: 14,
-  fontWeight: 700,
-  color: '#0f172a',
-  textTransform: 'uppercase',
-  letterSpacing: '0.05em',
-};
 
 const errorStyle: React.CSSProperties = {
   fontSize: 13,

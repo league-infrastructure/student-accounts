@@ -13,6 +13,7 @@
 
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { AdminCard } from './ui';
 
 interface GroupSummary {
   id: number;
@@ -120,14 +121,13 @@ export default function UserGroupsCard({ userId, userName }: Props) {
 
   if (membershipsQuery.data === undefined || allGroupsQuery.data === undefined) {
     return (
-      <section style={cardStyle}>
-        <h2 style={cardTitleStyle}>Groups</h2>
+      <AdminCard title="Groups" sectionKey="groups">
         {err ? (
           <div role="alert" style={errorStyle}>{err}</div>
         ) : (
           <div style={mutedHintStyle}>Loading…</div>
         )}
-      </section>
+      </AdminCard>
     );
   }
 
@@ -137,8 +137,7 @@ export default function UserGroupsCard({ userId, userName }: Props) {
   const availableGroups = groupList.filter((g) => !memberIds.has(g.id));
 
   return (
-    <section style={cardStyle}>
-      <h2 style={cardTitleStyle}>Groups</h2>
+    <AdminCard title="Groups" sectionKey="groups">
 
       {err && (
         <div role="alert" style={errorStyle}>
@@ -196,7 +195,7 @@ export default function UserGroupsCard({ userId, userName }: Props) {
       {availableGroups.length === 0 && memberList.length > 0 && (
         <div style={mutedHintStyle}>Already a member of every existing group.</div>
       )}
-    </section>
+    </AdminCard>
   );
 }
 
@@ -204,22 +203,6 @@ export default function UserGroupsCard({ userId, userName }: Props) {
 // Styles (match UserDetailPanel AccountCard visuals)
 // ---------------------------------------------------------------------------
 
-const cardStyle: React.CSSProperties = {
-  background: '#fff',
-  border: '1px solid #e2e8f0',
-  borderRadius: 8,
-  padding: '16px 18px',
-  marginBottom: 14,
-  boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
-};
-const cardTitleStyle: React.CSSProperties = {
-  margin: '0 0 10px',
-  fontSize: 14,
-  fontWeight: 700,
-  color: '#0f172a',
-  textTransform: 'uppercase',
-  letterSpacing: '0.05em',
-};
 const mutedHintStyle: React.CSSProperties = {
   marginTop: 8,
   fontSize: 12,

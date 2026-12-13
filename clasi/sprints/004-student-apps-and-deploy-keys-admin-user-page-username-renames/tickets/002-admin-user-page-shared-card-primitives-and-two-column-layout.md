@@ -1,7 +1,7 @@
 ---
 id: '002'
 title: 'Admin user page: shared card primitives and two-column layout'
-status: in-progress
+status: done
 use-cases:
 - SUC-010
 depends-on: []
@@ -22,14 +22,14 @@ Replace the per-file card styling on `/users/:id` with shared components and reg
 
 ## Acceptance Criteria
 
-- [ ] `client/src/pages/admin/ui/` (new): `AdminCard`, `CardTitle` (chevron collapse), `Kv`, `StatusPill`, and `useSectionState(key)` persisting open/closed in `localStorage` under `admin.userPage.sections`. Look matches the current `cardStyle`/`cardTitleStyle` (palette unchanged).
-- [ ] `UserDetailPanel.tsx`, `UserCredentialsCard.tsx`, `UserLaptopCard.tsx`, `UserGroupsCard.tsx`, `UserLlmProxyCard.tsx` use the shared components; the five duplicated `cardStyle`/`cardTitleStyle` definitions are gone.
-- [ ] Layout: `maxWidth` 780 removed; CSS grid `minmax(0, 1fr) 340px`, gap 20px, max width ~1440px at >= 1100px, single column below with the right column first.
-- [ ] Header band (full width): name, role badge, approval pill, cohort, created date, all known emails on one wrapped line; actions Merge with..., Impersonate, Back to Users on the right.
-- [ ] Left column order: Sign-in & laptop (Credentials and Laptop login merged: username, password controls, Email credentials..., laptop state pill, Push now), Accounts (one row per kind: Student Workspace, Claude, League staff, External Google, Pike13, each with identifier, status pill and its existing actions; kinds absent and not addable are hidden; read-only kinds show a muted note), LLM proxy, Groups. A named slot for the Apps card (ticket 008) sits between Accounts and LLM proxy.
-- [ ] Right column is sticky (`top: 16px`) and holds the Danger zone (student only) now; ticket 003 adds the Access panel above it.
-- [ ] Existing test ids (`credentials-card`, laptop card, LLM proxy card) still resolve; existing client tests pass.
-- [ ] New tests: layout renders both columns, collapse state persists, Accounts rows render per kind.
+- [x] `client/src/pages/admin/ui/` (new): `AdminCard`, `CardTitle` (chevron collapse), `Kv`, `StatusPill`, and `useSectionState(key)` persisting open/closed in `localStorage` under `admin.userPage.sections`. Look matches the current `cardStyle`/`cardTitleStyle` (palette unchanged).
+- [x] `UserDetailPanel.tsx`, `UserCredentialsCard.tsx`, `UserLaptopCard.tsx`, `UserGroupsCard.tsx`, `UserLlmProxyCard.tsx` use the shared components; the five duplicated `cardStyle`/`cardTitleStyle` definitions are gone.
+- [x] Layout: `maxWidth` 780 removed; CSS grid `minmax(0, 1fr) 340px`, gap 20px, max width ~1440px at >= 1100px, single column below with the right column first.
+- [x] Header band (full width): name, role badge, approval pill, cohort, created date, all known emails on one wrapped line; actions Merge with..., Impersonate, Back to Users on the right.
+- [x] Left column order: Sign-in & laptop (Credentials and Laptop login merged: username, password controls, Email credentials..., laptop state pill, Push now), Accounts (one row per kind: Student Workspace, Claude, League staff, External Google, Pike13, each with identifier, status pill and its existing actions; kinds absent and not addable are hidden; read-only kinds show a muted note), LLM proxy, Groups. A named slot for the Apps card (ticket 008) sits between Accounts and LLM proxy.
+- [x] Right column is sticky (`top: 16px`) and holds the Danger zone (student only) now; ticket 003 adds the Access panel above it.
+- [x] Existing test ids (`credentials-card`, laptop card, LLM proxy card) still resolve; existing client tests pass.
+- [x] New tests: layout renders both columns, collapse state persists, Accounts rows render per kind.
 
 ## Testing
 
