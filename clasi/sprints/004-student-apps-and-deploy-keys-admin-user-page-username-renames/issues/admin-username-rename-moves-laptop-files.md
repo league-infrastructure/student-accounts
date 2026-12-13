@@ -1,5 +1,9 @@
 ---
-status: pending
+status: in-progress
+sprint: '004'
+tickets:
+- 004-004
+- 004-009
 ---
 
 # Admin username rename should move the student's laptop files in the bucket

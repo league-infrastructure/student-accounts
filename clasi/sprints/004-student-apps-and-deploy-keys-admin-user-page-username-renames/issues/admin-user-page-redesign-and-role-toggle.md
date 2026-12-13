@@ -1,5 +1,9 @@
 ---
-status: pending
+status: in-progress
+sprint: '004'
+tickets:
+- 004-002
+- 004-003
 ---
 
 # Admin user page: use the width, group the cards, add a right-side access panel with a role (admin) toggle
