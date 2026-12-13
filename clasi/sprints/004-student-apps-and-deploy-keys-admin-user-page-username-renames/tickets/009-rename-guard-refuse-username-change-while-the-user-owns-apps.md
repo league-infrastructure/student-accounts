@@ -1,13 +1,13 @@
 ---
-id: '009'
+id: 009
 title: 'Rename guard: refuse username change while the user owns apps'
-status: open
+status: in-progress
 use-cases:
 - SUC-013
 depends-on:
 - '004'
 - '005'
-- '008'
+- 008
 github-issue: ''
 issue: admin-username-rename-moves-laptop-files.md
 completes_issue: true
