@@ -10,6 +10,7 @@ import { authRouter } from './routes/auth';
 import { passphraseSignupRouter } from './routes/auth/passphrase-signup';
 import { loginRouter } from './routes/auth/login';
 import { fleetRouter } from './routes/fleet';
+import { appsServerRouter } from './routes/apps-server';
 import { adminRouter } from './routes/admin';
 import { accountRouter } from './routes/account';
 import { staffDirectoryRouter } from './routes/staff/directory';
@@ -83,6 +84,8 @@ app.use('/api/auth', passphraseSignupRouter);
 app.use('/api/auth', loginRouter);
 // Fleet (laptop) machine endpoints — public, credential-in-body, no cookie.
 app.use('/api/fleet', fleetRouter);
+// Apps server machine API — public mount, shared bearer token.
+app.use('/api/apps-server', appsServerRouter);
 app.use('/api', authRouter);
 app.use('/api', adminRouter);
 app.use('/api', oauthClientsRouter);
