@@ -1,7 +1,7 @@
 ---
 id: '007'
 title: 'Student Accounts: student Apps page, Account card, account routes, setup instructions'
-status: open
+status: in-progress
 use-cases:
 - SUC-002
 - SUC-003
