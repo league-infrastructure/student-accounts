@@ -2,7 +2,7 @@
 id: '006'
 title: 'Student Accounts: machine API for the apps server (key lookup, active apps)
   with service-token auth'
-status: in-progress
+status: done
 use-cases:
 - SUC-005
 - SUC-006
@@ -25,14 +25,14 @@ Expose the two questions the apps server asks — "whose key is this and which a
 
 ## Acceptance Criteria
 
-- [ ] **`server/src/middleware/appsServerTokenAuth.ts`** (new), modelled on `middleware/mcpAuth.ts` but reading `getConfig('APPS_SERVER_TOKEN')` on each request: unset/empty → 503 `{ error: 'apps server API not configured' }`; missing/non-`Bearer` header → 401; wrong token → 401 `{ error: 'invalid token' }`; comparison with `crypto.timingSafeEqual` over SHA-256 digests of both values (equal-length buffers); the token is never logged.
-- [ ] **`server/src/routes/apps-server.ts`** (new) exporting `appsServerRouter`, mounted in `server/src/app.ts` next to the fleet router: `app.use('/api/apps-server', appsServerRouter)` (public mount, no session; the router applies `appsServerTokenAuth` to every route). Responses set `Cache-Control: no-store`.
+- [x] **`server/src/middleware/appsServerTokenAuth.ts`** (new), modelled on `middleware/mcpAuth.ts` but reading `getConfig('APPS_SERVER_TOKEN')` on each request: unset/empty → 503 `{ error: 'apps server API not configured' }`; missing/non-`Bearer` header → 401; wrong token → 401 `{ error: 'invalid token' }`; comparison with `crypto.timingSafeEqual` over SHA-256 digests of both values (equal-length buffers); the token is never logged.
+- [x] **`server/src/routes/apps-server.ts`** (new) exporting `appsServerRouter`, mounted in `server/src/app.ts` next to the fleet router: `app.use('/api/apps-server', appsServerRouter)` (public mount, no session; the router applies `appsServerTokenAuth` to every route). Responses set `Cache-Control: no-store`.
   - `GET /api/apps-server/keys/lookup?fingerprint=SHA256:<b64>` → 200 `{ allowed: true, username, apps: ["blog", …] }` or 200 `{ allowed: false, reason }` (reasons from `DeployKeyService.lookupForServer`). 400 `{ allowed: false, reason: 'bad_request' }` when `fingerprint` is missing or does not match `^SHA256:[A-Za-z0-9+/]{43}$`. Any thrown error → 500 `{ allowed: false, reason: 'error' }` (never `allowed: true` on an exception path).
   - `GET /api/apps-server/apps` → 200 `{ apps: [{ name, owner }], generatedAt }` from `AppService.listActiveForServer()`.
   - Optional convenience for the operator: `GET /api/apps-server/health` → 200 `{ ok: true }` (token-protected; lets the runbook test the token).
-- [ ] No audit rows for lookups (hot path); a `debug`-level log line with fingerprint prefix and result reason only.
-- [ ] Lookup is a single indexed query on `DeployKey.fingerprint` with the user (and their active apps) included; no N+1.
-- [ ] **Tests** (`tests/server/routes/apps-server.test.ts`, `tests/server/middleware/appsServerTokenAuth.test.ts`):
+- [x] No audit rows for lookups (hot path); a `debug`-level log line with fingerprint prefix and result reason only.
+- [x] Lookup is a single indexed query on `DeployKey.fingerprint` with the user (and their active apps) included; no N+1.
+- [x] **Tests** (`tests/server/routes/apps-server.test.ts`, `tests/server/middleware/appsServerTokenAuth.test.ts`):
   - 503 when token unset; 401 without header, with `Basic`, with wrong token; 200 with the right token.
   - Lookup: unknown key, revoked key, inactive user, user without username, user with flag off (non-admin), admin without flag (allowed), allowed user with two active apps and one disabled (disabled omitted), bad fingerprint format → 400; `last_used_at` set after an allowed lookup.
   - Apps list: excludes disabled apps and owners who lost access; includes admin-owned apps; `owner` is the username.
