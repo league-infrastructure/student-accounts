@@ -1,7 +1,8 @@
 ---
-id: '008'
-title: 'Student Accounts: admin apps visibility, allows_apps switch, group column, passphrase grant'
-status: open
+id: 008
+title: 'Student Accounts: admin apps visibility, allows_apps switch, group column,
+  passphrase grant'
+status: in-progress
 use-cases:
 - SUC-001
 - SUC-008
