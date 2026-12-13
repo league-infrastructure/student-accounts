@@ -1,7 +1,7 @@
 ---
 id: '002'
 title: 'Admin user page: shared card primitives and two-column layout'
-status: open
+status: in-progress
 use-cases:
 - SUC-010
 depends-on: []
