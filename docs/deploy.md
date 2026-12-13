@@ -100,6 +100,11 @@ check (`start_period: 30s`). Plan for about a minute without service.
 | `DO_SPACES_KEY` / `DO_SPACES_SECRET` | `config/prod/secrets.env` | Already present (backups) | Backups to `league-student-storage` only (and the roster fallback). Note 2026-10-18: the key currently in prod config is denied on **both** buckets, so backups have not been uploading; rotate it in the DigitalOcean console (roadmap sprint 001 "Backup S3 upload fix"). |
 | `DO_SPACES_ENDPOINT` / `DO_SPACES_REGION` / `DO_SPACES_BUCKET` | `config/prod/public.env` | Already present | Unchanged; `DO_SPACES_BUCKET` stays the backup bucket. |
 | `LAPTOP_ROSTER_BUCKET` | `config/prod/public.env` | Already present | `jtl-student-unix-accounts` (also the code default). |
+| `APPS_SERVER_TOKEN` | `config/prod/secrets.env` or Admin -> Configuration | **Yes** for Student Apps (sprint 004) | Shared bearer secret between Student Accounts and the apps server. Generate with `openssl rand -hex 32`. It must equal `APPS_SERVER_TOKEN` in `/etc/apps-platform/env` on the apps server. Unset or mismatched: every `/api/apps-server/*` call returns 401, so student SSH keys fail closed (static keys keep working) and reconcile skips. Read per request, no restart. Rotation order is in the apps repo `docs/runbook.md`. |
+| `APPS_BASE_DOMAIN` | `config/prod/public.env` or Admin -> Configuration | No | Default `apps.jointheleague.org`. |
+| `APPS_SSH_HOST` / `APPS_SSH_USER` | same | No | Defaults `apps.jointheleague.org` / `deploy`; shown in the student setup instructions. |
+| `APPS_MAX_PER_USER` / `APPS_MAX_KEYS_PER_USER` | same | No | Defaults `3` apps and `10` active keys per student. |
+| `APPS_RESERVED_NAMES` | same | No | Comma list of names students cannot use for apps (default includes `www`, `api`, `admin`, `hello`, `whoami`, `deploy`, `git`, ...). |
 
 ### Prisma migrations (applied automatically at container start)
 
@@ -117,7 +122,13 @@ check (`start_period: 30s`). Plan for about a minute without service.
   block in the migration); with a few hundred tokens that is well under a
   second.
 
-All three are additive: nullable or defaulted columns, one enum value, one
+- `20261212000000_student_apps_deploy_keys` (sprint 004): new tables `App` and
+  `DeployKey`, and `User.allows_apps` (default false); `User`, `Cohort` and
+  `Group` are rewritten by Prisma's `RedefineTables` (rows are copied). No
+  backfill. Apps stay off for every student until an admin turns on the Apps
+  switch (Admin -> user -> Access) or a signup passphrase grants it.
+
+The first three are additive: nullable or defaulted columns, one enum value, one
 new table. Existing rows need no backfill to start, **but** existing proxy
 tokens come out of the migration with `budget_usd = NULL`, which means they
 keep enforcing the old lifetime token quota (`token_limit` / `tokens_used`)
@@ -152,6 +163,11 @@ Both are visible on Admin → Scheduled Jobs; `POST
 | `GET /api/admin/users/:id/llm-proxy`, `GET /api/admin/users/:id/llm-proxy/requests?limit=50` | admin | Token status with `budgetUsd` / `spentUsd` / `spentUsdTotal` / `periodResetsAt` (the older `…/llm-proxy-token` name still works); the user's most recent `LlmProxyRequest` rows, newest first (limit clamped to 500). |
 | `PATCH /api/admin/llm-proxy/tokens/:id` | admin | Body `{ "budgetUsd": 10 }`: change one token's monthly budget without re-granting (0 < value ≤ 1000). Audited as `llm_proxy_budget_changed`. The admin LLM card's limit editor calls this. |
 | `POST /api/admin/llm-proxy/backfill-budgets` | admin | Set `LLM_PROXY_DEFAULT_BUDGET_USD` on every token whose `budget_usd` is NULL. Idempotent; returns `{ "updated": N, "budgetUsd": 5 }`. Section 7b. |
+| `GET/POST /api/account/apps`, `DELETE /api/account/apps/:id` | student session, Apps enabled | List, create and delete the student's apps. |
+| `POST /api/account/apps/keys`, `POST /api/account/apps/keys/generate`, `DELETE /api/account/apps/keys/:id` | student session | Add a public key, have the server generate one (private key shown once), revoke a key. |
+| `GET /api/admin/apps`, `GET /api/admin/users/:id/apps`, `PATCH /api/admin/apps/:id` (body `{ "status": "active" or "disabled" }`), `DELETE /api/admin/apps/:id`, `DELETE /api/admin/deploy-keys/:id` | admin | Apps visibility and moderation; deleting is audited. |
+| `GET /api/admin/users/:id/laptop-move`, `POST /api/admin/users/:id/laptop-move/retry` | admin | Status and retry of the laptop file move after a username rename. |
+| `GET /api/apps-server/health`, `GET /api/apps-server/keys/lookup?fingerprint=...`, `GET /api/apps-server/apps` | `Authorization: Bearer <APPS_SERVER_TOKEN>` | Called only by the apps server: health, key-to-user lookup (sshd), list of active apps (reconcile). 401 without the token. |
 
 ## 4. Prerequisites
 
@@ -253,6 +269,13 @@ BASE=https://accounts.jointheleague.org
 
 curl -s $BASE/api/health
 #  {"status":"ok","db":"ok","version":"<IMAGE_TAG>",...}   version must equal the tag you deployed
+
+# Student Apps (sprint 004): the apps-server route exists and wants a token
+curl -s -o /dev/null -w '%{http_code}\n' $BASE/api/apps-server/health
+#  401   (route exists, no token; 404 means the old build is still serving)
+read -rs -p 'APPS_SERVER_TOKEN: ' T; echo
+curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $T" $BASE/api/apps-server/health; unset T
+#  200   (token accepted. The token is typed at a silent prompt, never echoed or stored in history)
 
 curl -s $BASE/proxy/v1/health
 #  {"ok":true,"endpoint":"/proxy/v1/chat/completions","anthropicEndpoint":"/proxy/v1/messages"}

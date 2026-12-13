@@ -147,6 +147,45 @@ the server code is `server/src/routes/llm-proxy.ts`,
 `server/src/services/llm-proxy-token.service.ts` and
 `server/src/services/llm-proxy-pricing.ts`.
 
+## Student Apps
+
+Students can host a web app at `https://<name>.apps.jointheleague.org` by
+running `git push apps main`. They create apps and register SSH keys on the
+**Apps** page (`/apps`) of this application, once an admin turns on the Apps
+switch for them (Admin -> user -> Access). The apps server
+([apps.jointheleague.org repo](../apps.jointheleague.org); its README, validator
+rules and operator runbook are in that repo) asks this application's
+`/api/apps-server/*` endpoints, authenticated by the shared `APPS_SERVER_TOKEN`,
+which SSH keys are allowed and which apps exist. If the token is missing or
+does not match, SSH with Student Accounts keys fails closed while static
+(operator) keys keep working. Student instructions are in
+[docs/apps-student-guide.md](docs/apps-student-guide.md); config keys, endpoints
+and smoke checks are in [docs/deploy.md](docs/deploy.md).
+
+## Admin user page and username renames
+
+The admin user page (Admin -> Users -> a user) has a two-column layout. The
+**Access** panel holds Role, Approval (approve or deny, with the options to
+create a League workspace account and grant an LLM proxy token on approve), the
+Access switches (League account, LLM proxy, Apps, OAuth client), and Account
+state (active or deactivated, Deactivate, and Cohort when none is set). The Apps
+card on the same page lists the user's apps and keys, and lets an admin disable,
+enable or delete an app, or revoke a key. Turning the Apps switch off removes the
+user's apps from the apps server within about 5 minutes.
+
+Changing a username also renames the user's laptop files: the roster entry is
+rewritten under the new name (the old one is locked) and the files in the
+laptop bucket move to the new name in a background job. The job's progress is on
+the user's Credentials card (running, done or failed), and the audit log records it.
+Things to know:
+
+- A rename is refused with 409 while the user owns any apps; delete the apps
+  first. Nothing is changed when it is refused.
+- Objects over 5 GB cannot be moved (the move does not use multipart copy) and
+  the job reports failed for them.
+- If the server restarts during a move, the state stays `running`; use the retry
+  button (`POST /api/admin/users/:id/laptop-move/retry`), which is safe to repeat.
+
 ## Testing
 
 ```bash
@@ -161,5 +200,6 @@ npm run test:client   # Frontend components (Vitest)
 | [docs/testing.md](docs/testing.md) | Test strategy and guidelines |
 | [docs/oauth-provider.md](docs/oauth-provider.md) | OAuth 2.0 provider — integrator guide |
 | `.claude/rules/setup.md` | Detailed setup and troubleshooting |
+| [docs/apps-student-guide.md](docs/apps-student-guide.md) | Student guide to deploying an app with git push |
 | [docs/deploy.md](docs/deploy.md) | Production deploy runbook (Docker Swarm, SQLite, smoke checks, rollback) |
 | `.claude/rules/template-spec.md` | Architecture and conventions |

@@ -331,6 +331,19 @@ export default function Apps() {
         />
       </section>
 
+      <p style={styles.muted} data-testid="apps-guide-footer">
+        New to Apps? Read the{' '}
+        <a
+          href="https://github.com/league-infrastructure/student-accounts/blob/master/docs/apps-student-guide.md"
+          target="_blank"
+          rel="noreferrer"
+          style={styles.link}
+        >
+          student guide
+        </a>
+        .
+      </p>
+
       <ConfirmDialog
         open={deleteApp !== null}
         title={`Delete ${deleteApp?.name ?? 'app'}?`}
