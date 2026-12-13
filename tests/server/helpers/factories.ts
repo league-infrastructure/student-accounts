@@ -65,6 +65,7 @@ export async function makeUser(
     cohort_id: number | null;
     allows_oauth_client: boolean;
     allows_llm_proxy: boolean;
+    allows_apps: boolean;
     allows_league_account: boolean;
     allows_laptop_account: boolean;
     laptop_roster_dirty: boolean;
@@ -229,6 +230,45 @@ export async function makeMergeSuggestion(
       user_a_id: userA.id,
       user_b_id: userB.id,
       haiku_confidence: 0.75,
+      ...overrides,
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// App / DeployKey (sprint 004)
+// ---------------------------------------------------------------------------
+
+export async function makeApp(
+  user: User,
+  overrides: Partial<{ name: string; status: 'active' | 'disabled' }> = {},
+): Promise<any> {
+  const n = seq();
+  return (prisma as any).app.create({
+    data: { user_id: user.id, name: `test-app-${n}`, ...overrides },
+  });
+}
+
+export async function makeDeployKey(
+  user: User,
+  overrides: Partial<{
+    label: string;
+    key_type: string;
+    public_key: string;
+    fingerprint: string;
+    generated: boolean;
+    revoked_at: Date | null;
+    last_used_at: Date | null;
+  }> = {},
+): Promise<any> {
+  const n = seq();
+  return (prisma as any).deployKey.create({
+    data: {
+      user_id: user.id,
+      label: `key ${n}`,
+      key_type: 'ssh-ed25519',
+      public_key: `ssh-ed25519 FAKE${n}`,
+      fingerprint: `SHA256:fake${n}`,
       ...overrides,
     },
   });

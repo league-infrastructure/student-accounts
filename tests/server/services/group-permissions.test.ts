@@ -42,6 +42,7 @@ describe('GroupService.userPermissions', () => {
     expect(perms).toEqual({
       oauthClient: false,
       llmProxy: false,
+      apps: false,
       leagueAccount: false,
     });
   });
@@ -88,6 +89,7 @@ describe('GroupService.userPermissions', () => {
     expect(perms).toEqual({
       oauthClient: true,
       llmProxy: true,
+      apps: false,
       leagueAccount: true,
     });
   });
@@ -98,6 +100,7 @@ describe('GroupService.userPermissions', () => {
     expect(perms).toEqual({
       oauthClient: false,
       llmProxy: false,
+      apps: false,
       leagueAccount: false,
     });
   });

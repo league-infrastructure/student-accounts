@@ -58,6 +58,9 @@ import {
 import { LaptopRosterImportService } from './laptop/laptop-roster-import.service';
 import { LaptopAccountService } from './laptop/laptop-account.service';
 
+import { AppService } from './apps/app.service';
+import { DeployKeyService } from './apps/deploy-key.service';
+
 // Infrastructure services
 import { SchedulerService } from './scheduler.service';
 import { BackupService } from './backup.service';
@@ -119,6 +122,11 @@ export class ServiceRegistry {
   readonly laptopRosterImport: LaptopRosterImportService;
   /** Laptop login write-back: reconcile() after credential/flag/status changes, pushAll() (sprint 002 T004). */
   readonly laptopAccounts: LaptopAccountService;
+
+  /** Student apps (sprint 004 T005). */
+  readonly apps: AppService;
+  /** SSH deploy keys for student apps (sprint 004 T005). */
+  readonly deployKeys: DeployKeyService;
 
   private constructor(
     source: ServiceSource = 'UI',
@@ -287,6 +295,10 @@ export class ServiceRegistry {
     // OAuthConsentService — Sprint 019.
     this.oauthConsents = new OAuthConsentService(defaultPrisma);
 
+    // Student apps — sprint 004 T005.
+    this.apps = new AppService(defaultPrisma, this.audit);
+    this.deployKeys = new DeployKeyService(defaultPrisma, this.audit, this.apps);
+
     // LaptopRosterImportService — sprint 002 (laptop accounts) T003.
     this.laptopRosterImport = new LaptopRosterImportService(
       this.laptopRoster,
@@ -347,6 +359,8 @@ export class ServiceRegistry {
     // then tokens, before User for the same teardown-symmetry reason.
     await (p as any).llmProxyRequest.deleteMany();
     await (p as any).llmProxyToken.deleteMany();
+    await (p as any).app.deleteMany();
+    await (p as any).deployKey.deleteMany();
     // Login and ExternalAccount have FK → User with onDelete: Restrict,
     // so they must be deleted before User.
     await p.login.deleteMany();

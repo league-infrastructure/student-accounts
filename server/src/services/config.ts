@@ -57,6 +57,14 @@ export const CONFIG_KEYS: ConfigKeyMeta[] = [
   // The roster bucket's own key (the laptops' key). Falls back to DO_SPACES_KEY / DO_SPACES_SECRET when unset.
   { key: 'LAPTOP_ROSTER_SPACES_KEY', group: 'Laptop accounts', label: 'Roster Spaces Access Key (falls back to Spaces Access Key)', isSecret: true, requiresRestart: true },
   { key: 'LAPTOP_ROSTER_SPACES_SECRET', group: 'Laptop accounts', label: 'Roster Spaces Secret Key (falls back to Spaces Secret Key)', isSecret: true, requiresRestart: true },
+  // Student apps (sprint 004): hosted on the apps server, deploy over SSH.
+  { key: 'APPS_SERVER_TOKEN', group: 'Student Apps', label: 'Apps Server Token (shared secret)', isSecret: true, requiresRestart: false },
+  { key: 'APPS_BASE_DOMAIN', group: 'Student Apps', label: 'Base Domain', isSecret: false, requiresRestart: false, defaultValue: 'apps.jointheleague.org' },
+  { key: 'APPS_SSH_HOST', group: 'Student Apps', label: 'SSH Host', isSecret: false, requiresRestart: false, defaultValue: 'apps.jointheleague.org' },
+  { key: 'APPS_SSH_USER', group: 'Student Apps', label: 'SSH User', isSecret: false, requiresRestart: false, defaultValue: 'deploy' },
+  { key: 'APPS_MAX_PER_USER', group: 'Student Apps', label: 'Max Apps Per User', isSecret: false, requiresRestart: false, defaultValue: '3' },
+  { key: 'APPS_MAX_KEYS_PER_USER', group: 'Student Apps', label: 'Max Deploy Keys Per User', isSecret: false, requiresRestart: false, defaultValue: '10' },
+  { key: 'APPS_RESERVED_NAMES', group: 'Student Apps', label: 'Reserved App Names (comma list)', isSecret: false, requiresRestart: false, defaultValue: 'www,api,admin,apps,mail,status,hello,whoami,deploy,git,ssh,caddy,static,assets,cdn,ns1,ns2,smtp,imap,ftp,test,dev,staging,prod' },
 ];
 
 const CONFIG_KEY_SET = new Set(CONFIG_KEYS.map((k) => k.key));

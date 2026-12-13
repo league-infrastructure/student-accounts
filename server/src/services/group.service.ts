@@ -399,6 +399,7 @@ export class GroupService {
   async userPermissions(userId: number): Promise<{
     oauthClient: boolean;
     llmProxy: boolean;
+    apps: boolean;
     leagueAccount: boolean;
   }> {
     const user = await (this.prisma as any).user.findUnique({
@@ -406,12 +407,14 @@ export class GroupService {
       select: {
         allows_oauth_client: true,
         allows_llm_proxy: true,
+        allows_apps: true,
         allows_league_account: true,
       },
     });
     return {
       oauthClient: user?.allows_oauth_client ?? false,
       llmProxy: user?.allows_llm_proxy ?? false,
+      apps: user?.allows_apps ?? false,
       leagueAccount: user?.allows_league_account ?? false,
     };
   }

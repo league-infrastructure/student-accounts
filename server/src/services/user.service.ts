@@ -543,12 +543,14 @@ export class UserService {
     patch: {
       allows_oauth_client?: boolean;
       allows_llm_proxy?: boolean;
+      allows_apps?: boolean;
       allows_league_account?: boolean;
     },
     actorId: number | null = null,
   ): Promise<{
     allowsOauthClient: boolean;
     allowsLlmProxy: boolean;
+    allowsApps: boolean;
     allowsLeagueAccount: boolean;
     leagueAccountFlipped: boolean;
     llmProxyFlipped: boolean;
@@ -560,11 +562,13 @@ export class UserService {
     const hasChanges =
       patch.allows_oauth_client !== undefined ||
       patch.allows_llm_proxy !== undefined ||
+      patch.allows_apps !== undefined ||
       patch.allows_league_account !== undefined;
 
     const before = {
       allows_oauth_client: (user as any).allows_oauth_client as boolean,
       allows_llm_proxy: (user as any).allows_llm_proxy as boolean,
+      allows_apps: ((user as any).allows_apps ?? false) as boolean,
       allows_league_account: (user as any).allows_league_account as boolean,
     };
 
@@ -573,6 +577,7 @@ export class UserService {
       return {
         allowsOauthClient: before.allows_oauth_client,
         allowsLlmProxy: before.allows_llm_proxy,
+        allowsApps: before.allows_apps,
         allowsLeagueAccount: before.allows_league_account,
         leagueAccountFlipped: false,
         llmProxyFlipped: false,
@@ -583,6 +588,7 @@ export class UserService {
     const after = {
       allows_oauth_client: patch.allows_oauth_client ?? before.allows_oauth_client,
       allows_llm_proxy: patch.allows_llm_proxy ?? before.allows_llm_proxy,
+      allows_apps: patch.allows_apps ?? before.allows_apps,
       allows_league_account: patch.allows_league_account ?? before.allows_league_account,
     };
 
@@ -606,6 +612,7 @@ export class UserService {
     return {
       allowsOauthClient: after.allows_oauth_client,
       allowsLlmProxy: after.allows_llm_proxy,
+      allowsApps: after.allows_apps,
       allowsLeagueAccount: after.allows_league_account,
       leagueAccountFlipped,
       llmProxyFlipped,

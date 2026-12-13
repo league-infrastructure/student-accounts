@@ -563,7 +563,7 @@ adminUsersRouter.post('/users/:id/provision-claude', async (req, res, next) => {
 //   { allows_oauth_client?: boolean, allows_llm_proxy?: boolean,
 //     allows_league_account?: boolean }
 //
-// Returns 200 with { allowsOauthClient, allowsLlmProxy, allowsLeagueAccount }.
+// Returns 200 with { allowsOauthClient, allowsLlmProxy, allowsApps, allowsLeagueAccount }.
 // `allows_laptop_account` is accepted and ignored (old clients): a laptop login
 // is just the account's username and password.
 // Returns 400 if any provided field is not a boolean.
@@ -582,6 +582,7 @@ adminUsersRouter.patch('/users/:id/permissions', async (req, res, next) => {
     const PERMISSION_FIELDS = [
       'allows_oauth_client',
       'allows_llm_proxy',
+      'allows_apps',
       'allows_league_account',
     ] as const;
     for (const field of PERMISSION_FIELDS) {
@@ -593,6 +594,7 @@ adminUsersRouter.patch('/users/:id/permissions', async (req, res, next) => {
     const patch: {
       allows_oauth_client?: boolean;
       allows_llm_proxy?: boolean;
+      allows_apps?: boolean;
       allows_league_account?: boolean;
     } = {};
     for (const field of PERMISSION_FIELDS) {

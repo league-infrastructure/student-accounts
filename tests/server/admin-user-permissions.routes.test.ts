@@ -315,6 +315,7 @@ describe('PATCH /api/admin/users/:id/permissions — retired allows_laptop_accou
     expect(res.body).toEqual({
       allowsOauthClient: false,
       allowsLlmProxy: false,
+      allowsApps: false,
       allowsLeagueAccount: false,
     });
     const row = await (prisma as any).user.findUnique({ where: { id: user.id } });
@@ -323,5 +324,39 @@ describe('PATCH /api/admin/users/:id/permissions — retired allows_laptop_accou
       where: { action: 'user_permission_changed', target_user_id: user.id },
     });
     expect(events).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// allows_apps (sprint 004 T005)
+// ---------------------------------------------------------------------------
+
+describe('PATCH /api/admin/users/:id/permissions — allows_apps', () => {
+  it('returns 400 when allows_apps is not a boolean', async () => {
+    const user = await makeUser({ role: 'student' });
+    const res = await adminAgent
+      .patch(`/api/admin/users/${user.id}/permissions`)
+      .send({ allows_apps: 'yes' });
+    expect(res.status).toBe(400);
+  });
+
+  it('sets allows_apps, returns allowsApps, and audits the change', async () => {
+    const user = await makeUser({ role: 'student' });
+    const res = await adminAgent
+      .patch(`/api/admin/users/${user.id}/permissions`)
+      .send({ allows_apps: true });
+    expect(res.status).toBe(200);
+    expect(res.body.allowsApps).toBe(true);
+
+    const updated = await (prisma as any).user.findUnique({ where: { id: user.id } });
+    expect(updated.allows_apps).toBe(true);
+
+    const ev = await (prisma as any).auditEvent.findFirst({
+      where: { action: 'user_permission_changed', target_user_id: user.id },
+    });
+    expect(ev).toBeTruthy();
+    const details = typeof ev.details === 'string' ? JSON.parse(ev.details) : ev.details;
+    expect(details.before.allows_apps).toBe(false);
+    expect(details.after.allows_apps).toBe(true);
   });
 });

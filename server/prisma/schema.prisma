@@ -128,6 +128,7 @@ model Cohort {
 
   signup_passphrase                 String?
   signup_passphrase_grant_llm_proxy Boolean   @default(false)
+  signup_passphrase_grant_apps      Boolean   @default(false)
   signup_passphrase_expires_at      DateTime?
   signup_passphrase_created_at      DateTime?
   signup_passphrase_created_by      Int?
@@ -184,6 +185,9 @@ model User {
 
   allows_oauth_client   Boolean @default(false)
   allows_llm_proxy      Boolean @default(false)
+  allows_apps           Boolean @default(false)
+  apps                  App[]
+  deploy_keys           DeployKey[]
   allows_league_account Boolean @default(false)
 
   /** Laptop login (sprint 002 "laptop accounts"). On by default; admins can
@@ -214,6 +218,7 @@ model Group {
 
   signup_passphrase                 String?
   signup_passphrase_grant_llm_proxy Boolean   @default(false)
+  signup_passphrase_grant_apps      Boolean   @default(false)
   signup_passphrase_expires_at      DateTime?
   signup_passphrase_created_at      DateTime?
   signup_passphrase_created_by      Int?
@@ -574,4 +579,35 @@ model LlmProxyRequest {
 
   @@index([token_id, ts])
   @@index([user_id, ts])
+}
+
+model App {
+  id          Int       @id @default(autoincrement())
+  user_id     Int
+  name        String    @unique
+  status      String    @default("active") // 'active' | 'disabled'
+  created_at  DateTime  @default(now())
+  updated_at  DateTime  @updatedAt
+  disabled_at DateTime?
+  user        User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@index([status])
+}
+
+model DeployKey {
+  id           Int       @id @default(autoincrement())
+  user_id      Int
+  label        String
+  key_type     String // 'ssh-ed25519' | 'ssh-rsa'
+  public_key   String // "<type> <base64>" without comment
+  fingerprint  String    @unique // "SHA256:<b64 no padding>"
+  bits         Int?
+  generated    Boolean   @default(false)
+  created_at   DateTime  @default(now())
+  last_used_at DateTime?
+  revoked_at   DateTime?
+  user         User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
 }
