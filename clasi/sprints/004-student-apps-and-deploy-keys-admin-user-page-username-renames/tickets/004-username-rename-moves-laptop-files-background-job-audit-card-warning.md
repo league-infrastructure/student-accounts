@@ -1,7 +1,7 @@
 ---
 id: '004'
-title: 'Username rename moves laptop files (background job, audit, card warning)'
-status: open
+title: Username rename moves laptop files (background job, audit, card warning)
+status: in-progress
 use-cases:
 - SUC-012
 depends-on:
