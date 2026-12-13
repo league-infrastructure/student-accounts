@@ -553,8 +553,7 @@ model LlmProxyToken {
 // did this student spend it on" and lets the per-period spend be recomputed.
 // `protocol` is 'openai' (chat/completions) or 'anthropic' (/messages), kept
 // as a String because SQLite has no enums. `cost_usd` is what OpenRouter
-// reported, or the TierPricing fallback when it reported nothing (Float, see
-// LlmProxyToken). Rows cascade with their token and are pruned after 90 days
+// charged, or 0 when it gave no figure (Float, see LlmProxyToken). Rows cascade with their token and are pruned after 90 days
 // by the llm-proxy-request-prune job.
 // ---------------------------------------------------------------------------
 model LlmProxyRequest {

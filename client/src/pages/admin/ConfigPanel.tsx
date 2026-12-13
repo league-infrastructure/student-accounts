@@ -8,6 +8,8 @@ interface ConfigEntry {
   source: 'environment' | 'database' | 'not set';
   isSecret: boolean;
   requiresRestart: boolean;
+  /** In effect while nothing is set. */
+  defaultValue?: string;
 }
 
 interface SaveResult {
@@ -163,7 +165,7 @@ export default function ConfigPanel() {
                       />
                     ) : (
                       <span style={{ fontFamily: 'monospace', fontSize: 13, color: entry.value ? '#333' : '#999' }}>
-                        {entry.value || '—'}
+                        {entry.value || (entry.defaultValue ? `${entry.defaultValue} (default)` : '—')}
                       </span>
                     )}
                   </td>

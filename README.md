@@ -95,7 +95,8 @@ tolerates that and estimates locally.
 `league-small` and the proxy substitutes the OpenRouter model configured in
 `LLM_PROXY_MODEL_LARGE` / `_MEDIUM` / `_SMALL` (defaults
 `deepseek/deepseek-v4-pro`, `deepseek/deepseek-v4-flash`,
-`deepseek/deepseek-v3.2`). Anthropic names are mapped by substring, so Claude
+`deepseek/deepseek-v3.2`). Change them on Admin → Configuration (applies to
+the next request) or in `public.env`, which wins. Anthropic names are mapped by substring, so Claude
 Code's `claude-opus-*` / `claude-sonnet-*` / `claude-haiku-*` land on large /
 medium / small without configuration; anything unrecognised is sent as
 medium.
@@ -107,9 +108,10 @@ cost of every request (`usage: {include: true}`), adds it to the token's
 `spent_usd`, and refuses with `429 monthly budget of $5.00 reached; resets
 2026-11-01` once the budget is spent. The period rolls over lazily: the first
 request in a new UTC month resets `spent_usd` to zero; nothing is scheduled.
-If OpenRouter ever omits the cost, a per-tier price table
-(`LLM_PROXY_PRICE_LARGE` / `_MEDIUM` / `_SMALL`, "USD per 1M input,USD per
-1M output") estimates it so accounting never records zero. `spent_usd_total`
+The app keeps no prices of its own. When a response ends without a cost
+(typically because the student cancelled it), the proxy looks the cost up in
+OpenRouter's generation record afterwards; if that fails too it records $0
+and logs a warning. `spent_usd_total`
 keeps the lifetime figure. Tokens from before sprint 003 have no budget and
 keep the old lifetime token quota until an admin sets one or runs
 `POST /api/admin/llm-proxy/backfill-budgets` (see
@@ -141,11 +143,12 @@ the prune.
   token, both base URLs and the same dollar figures, so `league-helper login`
   can configure the student's tools.
 
-Config keys and their defaults are documented in `config/dev/public.env`;
+Config keys and their defaults are in `server/src/services/config.ts`;
 the server code is `server/src/routes/llm-proxy.ts`,
 `server/src/services/llm-proxy-forwarder.service.ts`,
-`server/src/services/llm-proxy-token.service.ts` and
-`server/src/services/llm-proxy-pricing.ts`.
+`server/src/services/llm-proxy-upstream.ts`,
+`server/src/services/openrouter-generation.ts` and
+`server/src/services/llm-proxy-token.service.ts`.
 
 ## Testing
 

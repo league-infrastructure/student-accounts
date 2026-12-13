@@ -14,25 +14,18 @@
 import type { User } from '../../generated/prisma/client.js';
 import { prisma } from '../prisma.js';
 import { AuditService } from '../audit.service.js';
+import { resolveLlmProxyApiKey } from '../llm-proxy-upstream.js';
 import { HaikuClientImpl } from '../merge/haiku.client.js';
 import { mergeScanWithDeps } from './merge-scan.service.js';
 
 const _audit = new AuditService();
 
 /**
- * Lazily-constructed HaikuClientImpl. Only instantiated on first call so
- * the process can start without ANTHROPIC_API_KEY present (the real client
- * defers credential use to the first API call).
+ * Built per scan so an OpenRouter key saved on Admin → Configuration is
+ * picked up without a restart.
  */
-let _haiku: HaikuClientImpl | undefined;
-
 function getHaiku(): HaikuClientImpl {
-  if (!_haiku) {
-    _haiku = new HaikuClientImpl(
-      process.env.OPENROUTER_API_KEY ?? process.env.ANTHROPIC_API_KEY ?? '',
-    );
-  }
-  return _haiku;
+  return new HaikuClientImpl(resolveLlmProxyApiKey() || process.env.ANTHROPIC_API_KEY || '');
 }
 
 /**

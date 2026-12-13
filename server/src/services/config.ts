@@ -29,10 +29,10 @@ export const CONFIG_KEYS: ConfigKeyMeta[] = [
   { key: 'OPENAI_API_KEY', group: 'AI Services', label: 'OpenAI API Key', isSecret: true, requiresRestart: false },
   // LLM Proxy (OpenRouter)
   { key: 'OPENROUTER_API_KEY', group: 'LLM Proxy', label: 'OpenRouter API Key', isSecret: true, requiresRestart: false },
-  { key: 'LLM_PROXY_BASE_URL', group: 'LLM Proxy', label: 'Base URL', isSecret: false, requiresRestart: false },
-  { key: 'LLM_PROXY_MODEL_LARGE', group: 'LLM Proxy', label: 'Large Model', isSecret: false, requiresRestart: false },
-  { key: 'LLM_PROXY_MODEL_MEDIUM', group: 'LLM Proxy', label: 'Medium Model', isSecret: false, requiresRestart: false },
-  { key: 'LLM_PROXY_MODEL_SMALL', group: 'LLM Proxy', label: 'Small Model', isSecret: false, requiresRestart: false },
+  { key: 'LLM_PROXY_BASE_URL', group: 'LLM Proxy', label: 'Base URL', isSecret: false, requiresRestart: false, defaultValue: 'https://openrouter.ai/api/v1/chat/completions' },
+  { key: 'LLM_PROXY_MODEL_LARGE', group: 'LLM Proxy', label: 'Large Model', isSecret: false, requiresRestart: false, defaultValue: 'deepseek/deepseek-v4-pro' },
+  { key: 'LLM_PROXY_MODEL_MEDIUM', group: 'LLM Proxy', label: 'Medium Model', isSecret: false, requiresRestart: false, defaultValue: 'deepseek/deepseek-v4-flash' },
+  { key: 'LLM_PROXY_MODEL_SMALL', group: 'LLM Proxy', label: 'Small Model', isSecret: false, requiresRestart: false, defaultValue: 'deepseek/deepseek-v3.2' },
   // Anthropic-compatible passthrough for Claude Code (sprint 003 ticket 003):
   // POST /proxy/v1/messages → OpenRouter's Anthropic-shaped endpoint. On by
   // default; set 'false' to hide the route (404) and stop the fleet and account
@@ -42,12 +42,6 @@ export const CONFIG_KEYS: ConfigKeyMeta[] = [
   // Monthly dollar budget given to new tokens (sprint 003). Admins change a
   // single token's budget with PATCH /api/admin/llm-proxy/tokens/:id.
   { key: 'LLM_PROXY_DEFAULT_BUDGET_USD', group: 'LLM Proxy', label: 'Default Monthly Budget (USD)', isSecret: false, requiresRestart: false, defaultValue: '5' },
-  // Fallback prices, "<usd per 1M input tokens>,<usd per 1M output tokens>", used
-  // when OpenRouter reports no cost for a request. Defaults are OpenRouter's
-  // list prices for the default tier models (see services/llm-proxy-pricing.ts).
-  { key: 'LLM_PROXY_PRICE_LARGE', group: 'LLM Proxy', label: 'Large Model Price (USD in,out per 1M tokens)', isSecret: false, requiresRestart: false, defaultValue: '0.2088,0.4176' },
-  { key: 'LLM_PROXY_PRICE_MEDIUM', group: 'LLM Proxy', label: 'Medium Model Price (USD in,out per 1M tokens)', isSecret: false, requiresRestart: false, defaultValue: '0.091,0.182' },
-  { key: 'LLM_PROXY_PRICE_SMALL', group: 'LLM Proxy', label: 'Small Model Price (USD in,out per 1M tokens)', isSecret: false, requiresRestart: false, defaultValue: '0.28,0.42' },
   // Laptop accounts (DigitalOcean Spaces roster bucket; DO_SPACES_KEY/_SECRET also upload backups)
   { key: 'DO_SPACES_ENDPOINT', group: 'Laptop accounts', label: 'Spaces Endpoint', isSecret: false, requiresRestart: true },
   { key: 'DO_SPACES_KEY', group: 'Laptop accounts', label: 'Spaces Access Key', isSecret: true, requiresRestart: true },
@@ -58,6 +52,9 @@ export const CONFIG_KEYS: ConfigKeyMeta[] = [
   { key: 'LAPTOP_ROSTER_SPACES_KEY', group: 'Laptop accounts', label: 'Roster Spaces Access Key (falls back to Spaces Access Key)', isSecret: true, requiresRestart: true },
   { key: 'LAPTOP_ROSTER_SPACES_SECRET', group: 'Laptop accounts', label: 'Roster Spaces Secret Key (falls back to Spaces Secret Key)', isSecret: true, requiresRestart: true },
 ];
+
+/** A config lookup such as `getConfig`; injectable in tests. */
+export type ConfigReader = (key: string) => string | undefined;
 
 const CONFIG_KEY_SET = new Set(CONFIG_KEYS.map((k) => k.key));
 
@@ -95,6 +92,8 @@ export interface ConfigEntry {
   source: 'environment' | 'database' | 'not set';
   isSecret: boolean;
   requiresRestart: boolean;
+  /** In effect while `source` is 'not set'. */
+  defaultValue?: string;
 }
 
 /** Get all known config keys with masked values and source info. */

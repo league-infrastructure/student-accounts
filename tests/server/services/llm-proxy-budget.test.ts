@@ -2,8 +2,8 @@
  * Integration tests for the monthly dollar budget on LlmProxyTokenService
  * (sprint 003 ticket 001, SUC-001).
  *
- * Real SQLite via the shared Prisma client; the service clock, pricing and
- * config are injected so the month boundary and prices are deterministic.
+ * Real SQLite via the shared Prisma client; the service clock and config
+ * are injected so the month boundary is deterministic.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { prisma } from '../../../server/src/services/prisma.js';
@@ -17,21 +17,17 @@ import {
   defaultBudgetUsd,
   isValidBudgetUsd,
 } from '../../../server/src/services/llm-proxy-token.service.js';
-import { TierPricing } from '../../../server/src/services/llm-proxy-pricing.js';
 import { AuditService } from '../../../server/src/services/audit.service.js';
 import { NotFoundError, ValidationError } from '../../../server/src/errors.js';
 import { makeUser } from '../helpers/factories.js';
 
-// Fixed "today" in the middle of a month, and a fake config with easy prices.
+// Fixed "today" in the middle of a month, and a fake config.
 const OCT_18 = new Date('2026-10-18T12:00:00.000Z');
 const OCT_1 = new Date('2026-10-01T00:00:00.000Z');
 const NOV_1 = new Date('2026-11-01T00:00:00.000Z');
 const SEP_1 = new Date('2026-09-01T00:00:00.000Z');
 
 const configValues: Record<string, string | undefined> = {
-  LLM_PROXY_PRICE_LARGE: '10,20',
-  LLM_PROXY_PRICE_MEDIUM: '1,2',
-  LLM_PROXY_PRICE_SMALL: '0.5,1',
 };
 const config = (key: string) => configValues[key];
 
@@ -39,7 +35,6 @@ let now = OCT_18;
 const audit = new AuditService();
 const service = new LlmProxyTokenService(prisma, audit, {
   now: () => now,
-  pricing: new TierPricing(config),
   config,
 });
 
@@ -323,55 +318,26 @@ describe('recordUsage', () => {
     expect(requests[1].cost_usd).toBe(0.0007);
   });
 
-  it('falls back to TierPricing for the tier of modelSent when costUsd is absent', async () => {
+  it('records 0 when OpenRouter gave no cost, and still counts tokens and the request', async () => {
     const { row } = await grantFor({ budgetUsd: 5 });
-    // Config prices: LARGE "10,20" → 1000 in = 0.01, 500 out = 0.01.
-    await service.recordUsage(row.id, {
-      inputTokens: 1000,
-      outputTokens: 500,
-      modelSent: 'deepseek/deepseek-v4-pro',
-    });
-    // null costUsd behaves like absent; unknown slug prices as MEDIUM "1,2".
-    await service.recordUsage(row.id, {
-      inputTokens: 1000,
-      outputTokens: 500,
-      costUsd: null,
-      modelSent: 'vendor/unknown-model',
-    });
+    await service.recordUsage(row.id, { inputTokens: 1000, outputTokens: 500 });
+    await service.recordUsage(row.id, { inputTokens: 10, outputTokens: 5, costUsd: null });
 
     const after = await reload(row.id);
-    expect(after.spent_usd).toBeCloseTo(0.02 + 0.002, 12);
-    expect(after.spent_usd_total).toBeCloseTo(0.022, 12);
-
+    expect(after.tokens_used).toBe(1515);
+    expect(after.request_count).toBe(2);
+    expect(after.spent_usd).toBe(0);
     const requests = await (prisma as any).llmProxyRequest.findMany({
       where: { token_id: row.id },
       orderBy: { id: 'asc' },
     });
-    expect(requests[0].cost_usd).toBeCloseTo(0.02, 12);
-    expect(requests[1].cost_usd).toBeCloseTo(0.002, 12);
-    expect(requests[0].status).toBe(200);
-    expect(requests[0].model_requested).toBeNull();
-  });
-
-  it('never records a zero cost for a non-empty request when OpenRouter reports nothing', async () => {
-    const { row } = await grantFor();
-    await service.recordUsage(row.id, { inputTokens: 1, outputTokens: 1 });
-    const [req] = await (prisma as any).llmProxyRequest.findMany({ where: { token_id: row.id } });
-    expect(req.cost_usd).toBeGreaterThan(0);
-  });
-
-  it('prices a report with only token counts as MEDIUM and records no model', async () => {
-    const { row } = await grantFor();
-    await service.recordUsage(row.id, { inputTokens: 1000, outputTokens: 500 });
-    const after = await reload(row.id);
-    expect(after.tokens_used).toBe(1500);
-    expect(after.request_count).toBe(1);
-    expect(after.spent_usd).toBeCloseTo(0.002, 12);
-    const [req] = await (prisma as any).llmProxyRequest.findMany({ where: { token_id: row.id } });
-    expect(req.protocol).toBe('openai');
-    expect(req.model_sent).toBeNull();
-    expect(req.input_tokens).toBe(1000);
-    expect(req.output_tokens).toBe(500);
+    expect(requests.map((r: any) => r.cost_usd)).toEqual([0, 0]);
+    expect(requests[0]).toMatchObject({
+      protocol: 'openai',
+      model_requested: null,
+      model_sent: null,
+      status: 200,
+    });
   });
 
   it('clamps negative token counts to zero and swallows unknown ids', async () => {

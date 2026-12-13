@@ -14,8 +14,8 @@
  *  - Both report usage to the caller via one `onUsage(report)` callback after
  *    the request completes so the caller can update `LlmProxyToken` counters
  *    and write the request log. The report carries token counts, OpenRouter's
- *    USD cost (or null when it did not supply one — the token service then
- *    estimates it), the model requested / sent, the protocol and the status.
+ *    USD cost (or null when it could not be obtained), the model requested /
+ *    sent, the protocol and the status.
  *
  * Security invariants:
  *  - The client-supplied Authorization header is stripped. The real API key
@@ -42,27 +42,27 @@
  *    body (any client-supplied `usage` fields are preserved) so OpenRouter
  *    reports the request's cost in USD as `usage.cost`.
  *  - Anthropic path: the body is forwarded unchanged (the Anthropic request
- *    schema has no `usage` parameter); `usage.cost` is read when present and
- *    otherwise reported as null so TierPricing estimates it.
+ *    schema has no `usage` parameter); `usage.cost` is read when present.
+ *  - Cost always comes from OpenRouter, never from a price table of ours.
+ *    When a successful response ends without one (typically the client
+ *    cancelled the stream), `onUsage` is deferred while the cost is fetched
+ *    from OpenRouter's generation record by `X-Generation-Id`. If that fails
+ *    too, the report carries a null cost and a warning is logged.
  */
 
 import type { Request, Response as ExpressResponse } from 'express';
 import { AppError } from '../errors.js';
 import { createLogger } from './logger.js';
 import { getConfig } from './config.js';
-import { DEFAULT_TIER_MODELS } from './llm-proxy-pricing.js';
+import { chatCompletionsUrl, modelForTier, resolveLlmProxyApiKey } from './llm-proxy-upstream.js';
+import { fetchGenerationUsage, GENERATION_LOOKUP_DELAYS_MS } from './openrouter-generation.js';
 
 const logger = createLogger('llm-proxy-forwarder');
 
 // ---------------------------------------------------------------------------
-// Constants — model tier defaults (shared with TierPricing so the fallback
-// price table maps a sent slug back to the same tier; sprint 003)
+// Constants
 // ---------------------------------------------------------------------------
 
-const DEFAULT_MODEL_LARGE = DEFAULT_TIER_MODELS.large;
-const DEFAULT_MODEL_MEDIUM = DEFAULT_TIER_MODELS.medium;
-const DEFAULT_MODEL_SMALL = DEFAULT_TIER_MODELS.small;
-const DEFAULT_BASE_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const DEFAULT_ANTHROPIC_BASE_URL = 'https://openrouter.ai/api/v1/messages';
 /** Sent when the client omits `anthropic-version`; the protocol requires one. */
 const DEFAULT_ANTHROPIC_VERSION = '2023-06-01';
@@ -94,12 +94,13 @@ export type LlmProxyProtocol = 'openai' | 'anthropic';
 /**
  * What one forwarded call cost. Passed to `ForwardOptions.onUsage` exactly
  * once per call, including upstream errors (zero tokens, null cost, the
- * upstream status) and fetch failures (status 502).
+ * upstream status) and fetch failures (status 502). When the cost has to be
+ * looked up this happens after `forward*` resolves.
  */
 export type UsageReport = {
   inputTokens: number;
   outputTokens: number;
-  /** OpenRouter's `usage.cost` in USD, or null when the response had none. */
+  /** What OpenRouter charged in USD, or null when it could not be obtained. */
   costUsd: number | null;
   /** The model string the client sent (e.g. "league-small"), or null. */
   modelRequested: string | null;
@@ -163,25 +164,6 @@ type UpstreamPlan = {
 // ---------------------------------------------------------------------------
 
 /**
- * Resolve the API key from environment variables.
- *
- * Precedence: OPENROUTER_API_KEY ?? LLM_PROXY_API_KEY ?? ''
- *
- * Strips the placeholder shipped in secrets.env.example
- * ("your-anthropic-api-key"). No admin-key guard — not applicable to
- * OpenRouter keys.
- */
-export function resolveLlmProxyApiKey(): string {
-  const raw =
-    process.env.OPENROUTER_API_KEY ??
-    process.env.LLM_PROXY_API_KEY ??
-    '';
-  if (!raw) return '';
-  if (raw === 'your-anthropic-api-key') return '';
-  return raw;
-}
-
-/**
  * Map a client-provided model string to a League tier model on OpenRouter.
  *
  * Rules (case-insensitive, checked in order):
@@ -196,9 +178,9 @@ export function resolveLlmProxyApiKey(): string {
  *  - Unknown / absent → MEDIUM (cost-control default)
  */
 export function mapModel(model: unknown): string {
-  const large = process.env.LLM_PROXY_MODEL_LARGE ?? DEFAULT_MODEL_LARGE;
-  const medium = process.env.LLM_PROXY_MODEL_MEDIUM ?? DEFAULT_MODEL_MEDIUM;
-  const small = process.env.LLM_PROXY_MODEL_SMALL ?? DEFAULT_MODEL_SMALL;
+  const large = modelForTier('large');
+  const medium = modelForTier('medium');
+  const small = modelForTier('small');
 
   if (typeof model !== 'string') return medium;
   const lower = model.toLowerCase().trim();
@@ -360,10 +342,18 @@ function applyModelMapping(body: unknown): ModelContext {
 // ---------------------------------------------------------------------------
 
 export class LlmProxyForwarderService {
-  private readonly apiKey: string;
+  /**
+   * @param fixedApiKey - Pins the key (tests). By default it is resolved on
+   *   every request, so a key saved on the admin page applies immediately.
+   * @param lookupDelaysMs - Waits between attempts to look up a missing cost.
+   */
+  constructor(
+    private readonly fixedApiKey?: string,
+    private readonly lookupDelaysMs: readonly number[] = GENERATION_LOOKUP_DELAYS_MS,
+  ) {}
 
-  constructor(apiKey: string = resolveLlmProxyApiKey()) {
-    this.apiKey = apiKey;
+  private get apiKey(): string {
+    return this.fixedApiKey ?? resolveLlmProxyApiKey();
   }
 
   /**
@@ -421,7 +411,7 @@ export class LlmProxyForwarderService {
 
     await this.forward(res, opts, {
       protocol: 'openai',
-      upstreamUrl: process.env.LLM_PROXY_BASE_URL ?? DEFAULT_BASE_URL,
+      upstreamUrl: chatCompletionsUrl(),
       headers,
       body,
       isStream,
@@ -585,8 +575,16 @@ export class LlmProxyForwarderService {
     opts: ForwardOptions,
     plan: UpstreamPlan,
   ): Promise<void> {
-    const text = await upstream.text();
     const status = upstream.status;
+    let text: string;
+    try {
+      text = await upstream.text();
+    } catch (err) {
+      if ((err as any)?.name !== 'AbortError') throw err;
+      // Client hung up mid-response. OpenRouter bills it anyway.
+      this.reportUsage(upstream, opts, plan, plan.usage.fromJson(null));
+      return;
+    }
 
     if (status >= 400) {
       logger.warn(
@@ -608,11 +606,53 @@ export class LlmProxyForwarderService {
     } catch {
       // Non-JSON body — report zero tokens.
     }
-    try {
-      opts.onUsage({ ...usage, ...plan.model, protocol: plan.protocol, status });
-    } catch (err) {
-      logger.warn({ err }, '[llm-proxy-forwarder] onUsage threw (non-streaming path)');
+    this.reportUsage(upstream, opts, plan, usage);
+  }
+
+  // --------------------------------------------------------------------
+  // Usage reporting
+  // --------------------------------------------------------------------
+
+  /**
+   * Call `onUsage` once. Immediately when the cost is known or the request
+   * failed; otherwise in the background after asking OpenRouter for it, so
+   * the client's response is never held up.
+   */
+  private reportUsage(
+    upstream: Response,
+    opts: ForwardOptions,
+    plan: UpstreamPlan,
+    counts: UsageCounts,
+  ): void {
+    const { status } = upstream;
+    const send = (final: UsageCounts) => {
+      try {
+        opts.onUsage({ ...final, ...plan.model, protocol: plan.protocol, status });
+      } catch (err) {
+        logger.warn({ err }, '[llm-proxy-forwarder] onUsage threw');
+      }
+    };
+
+    if (counts.costUsd !== null || status >= 400) {
+      send(counts);
+      return;
     }
+
+    const generationId = upstream.headers.get('x-generation-id');
+    const giveUp = () => {
+      logger.warn(
+        { generationId, model: plan.model.modelSent, protocol: plan.protocol },
+        '[llm-proxy-forwarder] OpenRouter gave no cost for this request; recording $0',
+      );
+      send(counts);
+    };
+    if (!generationId) {
+      giveUp();
+      return;
+    }
+    void fetchGenerationUsage(this.apiKey, generationId, this.lookupDelaysMs).then((found) =>
+      found ? send(found) : giveUp(),
+    );
   }
 
   // --------------------------------------------------------------------
@@ -680,16 +720,7 @@ export class LlmProxyForwarderService {
       } catch {
         /* ignore */
       }
-      try {
-        opts.onUsage({
-          ...collector.result(),
-          ...plan.model,
-          protocol: plan.protocol,
-          status: upstream.status,
-        });
-      } catch (err) {
-        logger.warn({ err }, '[llm-proxy-forwarder] onUsage threw (streaming path)');
-      }
+      this.reportUsage(upstream, opts, plan, collector.result());
     }
   }
 }

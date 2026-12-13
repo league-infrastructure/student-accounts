@@ -16,16 +16,17 @@
  *  8. Anthropic path (sprint 003 ticket 003) — forwardAnthropicMessages:
  *     upstream URL, header passthrough, body untouched except model, usage
  *     from the JSON body / message_start + message_delta, protocol tag
+ *  9. Missing cost — looked up from OpenRouter's generation record
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import {
   LlmProxyForwarderService,
   LlmProxyNotConfiguredError,
-  resolveLlmProxyApiKey,
   mapModel,
   type UsageReport,
 } from '../../../server/src/services/llm-proxy-forwarder.service.js';
+import { resolveLlmProxyApiKey } from '../../../server/src/services/llm-proxy-upstream.js';
 
 // ---------------------------------------------------------------------------
 // Fake Express req / res
@@ -1239,5 +1240,137 @@ describe('forwardAnthropicMessages', () => {
       expect(signal?.aborted).toBe(true);
       expect(res.writableEnded).toBe(true);
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 9. Missing cost — looked up from OpenRouter's generation record
+// ---------------------------------------------------------------------------
+
+describe('missing cost lookup', () => {
+  const GEN_ID = 'gen-123-abc';
+  const record = (over: Record<string, unknown> = {}) => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      data: { total_cost: 0.0042, native_tokens_prompt: 14, native_tokens_completion: 44, ...over },
+    }),
+  });
+  const notFound = () => jsonResponse(404, { error: { message: 'not found' } });
+
+  function withGenerationId(response: any): any {
+    const get = response.headers.get;
+    response.headers.get = (name: string) =>
+      name.toLowerCase() === 'x-generation-id' ? GEN_ID : get(name);
+    return response;
+  }
+
+  /** An SSE response whose stream dies with AbortError after `chunks`. */
+  function abortedSse(chunks: string[]): any {
+    const response = sseResponse(chunks);
+    const reader = response.body.getReader();
+    response.body = {
+      getReader: () => ({
+        async read() {
+          const next = await reader.read();
+          if (next.done) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+          return next;
+        },
+      }),
+    };
+    return response;
+  }
+
+  async function run(
+    method: 'forwardMessages' | 'forwardAnthropicMessages',
+    body: any,
+    upstream: any,
+    lookups: any[],
+  ) {
+    const svc = new LlmProxyForwarderService('sk-fake', [0, 0, 0]);
+    const fetchMock = vi.fn().mockResolvedValueOnce(upstream);
+    for (const l of lookups) {
+      if (l instanceof Error) fetchMock.mockRejectedValueOnce(l);
+      else fetchMock.mockResolvedValueOnce(l);
+    }
+    globalThis.fetch = fetchMock as any;
+    const onUsage = vi.fn();
+    await svc[method](makeFakeReq(body) as any, new FakeResponse() as any, { onUsage });
+    await vi.waitFor(() => expect(onUsage).toHaveBeenCalled());
+    expect(onUsage).toHaveBeenCalledTimes(1);
+    return { report: onUsage.mock.calls[0][0] as UsageReport, fetchMock };
+  }
+
+  it('a cancelled Anthropic stream reports the recorded cost and tokens, retrying until the record exists', async () => {
+    const { report, fetchMock } = await run(
+      'forwardAnthropicMessages',
+      { model: 'claude-sonnet-4-5', stream: true, messages: [] },
+      withGenerationId(
+        abortedSse(['data: {"type":"message_start","message":{"usage":{"input_tokens":0,"output_tokens":0}}}\n\n']),
+      ),
+      [notFound(), new Error('network'), record()],
+    );
+    expect(report).toEqual({
+      inputTokens: 14,
+      outputTokens: 44,
+      costUsd: 0.0042,
+      modelRequested: 'claude-sonnet-4-5',
+      modelSent: 'deepseek/deepseek-v4-flash',
+      protocol: 'anthropic',
+      status: 200,
+    });
+    const [url, init] = fetchMock.mock.calls[3];
+    expect(url).toBe(`https://openrouter.ai/api/v1/generation?id=${GEN_ID}`);
+    expect(init.headers.authorization).toBe('Bearer sk-fake');
+  });
+
+  it('a cancelled OpenAI stream is looked up too', async () => {
+    const { report } = await run(
+      'forwardMessages',
+      { stream: true, messages: [] },
+      withGenerationId(abortedSse(['data: {"choices":[{"delta":{"content":"Hi"}}]}\n\n'])),
+      [record()],
+    );
+    expect(report).toMatchObject({ costUsd: 0.0042, inputTokens: 14, outputTokens: 44 });
+  });
+
+  it('a client hang-up while a non-streaming body is being read is looked up', async () => {
+    const upstream = withGenerationId(jsonResponse(200, {}));
+    upstream.text = async () => {
+      throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    };
+    const { report } = await run('forwardMessages', { messages: [] }, upstream, [record()]);
+    expect(report).toMatchObject({ costUsd: 0.0042, status: 200 });
+  });
+
+  it('reports a null cost and keeps the response token counts when every attempt fails', async () => {
+    const { report, fetchMock } = await run(
+      'forwardMessages',
+      { messages: [] },
+      withGenerationId(jsonResponse(200, { usage: { prompt_tokens: 3, completion_tokens: 4 } })),
+      [notFound(), notFound(), record({ total_cost: null })],
+    );
+    expect(report).toMatchObject({ costUsd: null, inputTokens: 3, outputTokens: 4 });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('does not look anything up when the response has a cost, or failed', async () => {
+    const ok = await run(
+      'forwardMessages',
+      { messages: [] },
+      withGenerationId(jsonResponse(200, { usage: { prompt_tokens: 3, completion_tokens: 4, cost: 0 } })),
+      [],
+    );
+    expect(ok.report.costUsd).toBe(0);
+    expect(ok.fetchMock).toHaveBeenCalledTimes(1);
+
+    const failed = await run(
+      'forwardMessages',
+      { messages: [] },
+      withGenerationId(jsonResponse(429, { error: 'rate limited' })),
+      [],
+    );
+    expect(failed.report).toMatchObject({ costUsd: null, status: 429 });
+    expect(failed.fetchMock).toHaveBeenCalledTimes(1);
   });
 });

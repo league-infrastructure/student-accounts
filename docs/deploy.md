@@ -76,12 +76,9 @@ check (`start_period: 30s`). Plan for about a minute without service.
 - **Live vs restart-only config**: keys listed in `CONFIG_KEYS`
   (`server/src/services/config.ts`) are read through `getConfig()`:
   environment first, then the value saved on Admin → Configuration, then the
-  code default, re-read on every use. The sprint 003 keys
-  (`LLM_PROXY_ANTHROPIC_*`, `LLM_PROXY_DEFAULT_BUDGET_USD`,
-  `LLM_PROXY_PRICE_*`) all work this way, so they can be changed from the
-  admin UI without a redeploy **unless** the same key is set in the env,
-  which wins. `LLM_PROXY_BASE_URL` and `LLM_PROXY_MODEL_*` are still read
-  from `process.env` by the forwarder (see the table below).
+  code default, re-read on every use. Every key in the "LLM Proxy" group
+  works this way, so they can be changed from the admin UI without a
+  redeploy **unless** the same key is set in the env, which wins.
 
 ## 3. New in this deploy: env keys, migrations, jobs, endpoints
 
@@ -89,13 +86,12 @@ check (`start_period: 30s`). Plan for about a minute without service.
 
 | Key | Where | Required? | Notes |
 |-----|-------|-----------|-------|
-| `OPENROUTER_API_KEY` | `config/prod/secrets.env` | **Yes** | Without it every `chat/completions` call returns 503 "LLM proxy is not configured". The forwarder reads it from the environment (`LLM_PROXY_API_KEY` is an accepted alias). |
-| `LLM_PROXY_BASE_URL` | `config/prod/public.env` | No | Default `https://openrouter.ai/api/v1/chat/completions`. |
-| `LLM_PROXY_MODEL_LARGE` / `_MEDIUM` / `_SMALL` | `config/prod/public.env` | No | Code defaults `deepseek/deepseek-v4-pro`, `deepseek/deepseek-v4-flash`, `deepseek/deepseek-v3.2`. The forwarder reads `process.env` directly, so a value saved on Admin → Configuration does **not** reach the proxy; set them in `public.env` and redeploy. |
+| `OPENROUTER_API_KEY` | `config/prod/secrets.env` | **Yes** | Without it every `chat/completions` call returns 503 "LLM proxy is not configured". Keep it in `secrets.env`; a key saved on Admin → Configuration is used only when the environment has none (`LLM_PROXY_API_KEY` in the environment is an accepted alias). |
+| `LLM_PROXY_BASE_URL` | `config/prod/public.env` or Admin → Configuration | No | Default `https://openrouter.ai/api/v1/chat/completions`. |
+| `LLM_PROXY_MODEL_LARGE` / `_MEDIUM` / `_SMALL` | `config/prod/public.env` or Admin → Configuration | No | Defaults `deepseek/deepseek-v4-pro`, `deepseek/deepseek-v4-flash`, `deepseek/deepseek-v3.2`. Any model id from openrouter.ai/models. A value saved on Admin → Configuration applies to the next request; a value in `public.env` wins over it. `_SMALL` also runs the merge-similarity check. |
 | `LLM_PROXY_ANTHROPIC_ENABLED` | `config/prod/public.env` or Admin → Configuration | No | **Default `true`** (changed in sprint 003). Serves `POST /proxy/v1/messages` (Anthropic Messages protocol, passed through to OpenRouter) so Claude Code works with `ANTHROPIC_BASE_URL=https://accounts.jointheleague.org/proxy`; also makes `POST /api/fleet/llm-token` and the student/admin payloads advertise `anthropic_base_url` / `anthropicEndpoint`. **To turn it off** (if OpenRouter's Anthropic endpoint misbehaves): set it to `false` on Admin → Configuration (takes effect on the next request, no restart) or put `LLM_PROXY_ANTHROPIC_ENABLED=false` in `public.env` and redeploy. Off means the route answers 404 `{"error":"anthropic endpoint disabled"}` and the Claude Code example disappears from the student and admin pages. Only the literal string `true` enables it. |
 | `LLM_PROXY_ANTHROPIC_BASE_URL` | `config/prod/public.env` or Admin → Configuration | No | Default `https://openrouter.ai/api/v1/messages`, OpenRouter's Anthropic-compatible Messages URL. Only change it to point at another Anthropic-shaped provider. |
 | `LLM_PROXY_DEFAULT_BUDGET_USD` | `config/prod/public.env` or Admin → Configuration | No | Default `5` (dollars per UTC calendar month). Applied to new grants, auto-grants (fleet login, signup passphrase, startup reconcile) and the backfill in section 7b. Per-token overrides via the admin card or `PATCH /api/admin/llm-proxy/tokens/:id`; the admin-settable maximum is `1000`. A non-numeric or non-positive value falls back to 5. |
-| `LLM_PROXY_PRICE_LARGE` / `_MEDIUM` / `_SMALL` | `config/prod/public.env` or Admin → Configuration | No | Fallback pricing, `"<usd per 1M input tokens>,<usd per 1M output tokens>"`, used only when OpenRouter omits `usage.cost` from a response (accounting must never record zero). Defaults `0.2088,0.4176` / `0.091,0.182` / `0.28,0.42`, OpenRouter's list prices for the default tier models fetched 2026-10-18. If you change `LLM_PROXY_MODEL_*`, update the matching price so the fallback stays honest. |
 | `LAPTOP_ROSTER_SPACES_KEY` / `LAPTOP_ROSTER_SPACES_SECRET` | `config/prod/secrets.env` | **Yes** (set 2026-10-18) | The Spaces key that reads and writes the laptop roster bucket `jtl-student-unix-accounts`: the same key the laptops use (ubuntu-install's `DO_SPACES_KEY`). When unset the app falls back to `DO_SPACES_KEY` / `DO_SPACES_SECRET`. Changing these needs a redeploy (`requiresRestart`). |
 | `DO_SPACES_KEY` / `DO_SPACES_SECRET` | `config/prod/secrets.env` | Already present (backups) | Backups to `league-student-storage` only (and the roster fallback). Note 2026-10-18: the key currently in prod config is denied on **both** buckets, so backups have not been uploading; rotate it in the DigitalOcean console (roadmap sprint 001 "Backup S3 upload fix"). |
 | `DO_SPACES_ENDPOINT` / `DO_SPACES_REGION` / `DO_SPACES_BUCKET` | `config/prod/public.env` | Already present | Unchanged; `DO_SPACES_BUCKET` stays the backup bucket. |
@@ -177,7 +173,7 @@ the age key that decrypts `config/prod/secrets.env`.
 # 1. Prod config decrypts and contains the keys the proxy and roster need.
 #    Prints key names only; never paste the values anywhere.
 scripts/config-load.sh prod | cut -d= -f1 | grep -E \
-  '^(OPENROUTER_API_KEY|LLM_PROXY_(BASE_URL|MODEL_(LARGE|MEDIUM|SMALL)|PRICE_(LARGE|MEDIUM|SMALL)|ANTHROPIC_(ENABLED|BASE_URL)|DEFAULT_BUDGET_USD)|DO_SPACES_(KEY|SECRET|ENDPOINT|BUCKET|REGION)|LAPTOP_ROSTER_BUCKET|SESSION_SECRET|GOOGLE_CALLBACK_URL|GITHUB_CALLBACK_URL)$'
+  '^(OPENROUTER_API_KEY|LLM_PROXY_(BASE_URL|MODEL_(LARGE|MEDIUM|SMALL)|ANTHROPIC_(ENABLED|BASE_URL)|DEFAULT_BUDGET_USD)|DO_SPACES_(KEY|SECRET|ENDPOINT|BUCKET|REGION)|LAPTOP_ROSTER_BUCKET|SESSION_SECRET|GOOGLE_CALLBACK_URL|GITHUB_CALLBACK_URL)$'
 #    Must list at least OPENROUTER_API_KEY, DO_SPACES_KEY, DO_SPACES_SECRET and
 #    LAPTOP_ROSTER_BUCKET. Every LLM_PROXY_* key is optional (defaults apply;
 #    the sprint 003 ones can also be set later on Admin -> Configuration).
@@ -322,7 +318,7 @@ per call: timestamp, protocol (`openai` / `anthropic`), the model requested
 and the model actually sent, tokens, `cost_usd` and HTTP status. Those are
 the new `LlmProxyRequest` rows; `GET /api/admin/users/:id/llm-proxy/requests`
 returns the same as JSON. A row with a non-zero `costUsd` proves OpenRouter
-returned `usage.cost` (or the `LLM_PROXY_PRICE_*` fallback kicked in). The
+reported what the call cost. The
 student's Account card and `/llm-proxy` page show the same figures as
 `$spent of $limit` with the reset date. A 503 with "LLM proxy is not
 configured" means `OPENROUTER_API_KEY` is missing from the rendered env.
@@ -335,8 +331,8 @@ Then in the admin UI:
   with source `environment` for `OPENROUTER_API_KEY`, `DO_SPACES_KEY`,
   `DO_SPACES_SECRET` and `LAPTOP_ROSTER_BUCKET`; the LLM Proxy group now also
   lists `Anthropic Endpoint Enabled` (`true`), `Anthropic Messages URL`,
-  `Default Monthly Budget (USD)` (`5`) and the three `… Price` keys, all from
-  their defaults unless you set them.
+  and `Default Monthly Budget (USD)` (`5`), shown as `(default)` unless you
+  set them.
 - Sign in with Google or GitHub once (callback URLs are unchanged, this just
   confirms sessions survive the restart).
 
@@ -504,7 +500,7 @@ you are staying on the new build.
 | Proxy call → 429 `monthly budget of $5.00 reached; resets 2026-11-01` | The student spent their month's budget. Raise the limit on the admin LLM card (`PATCH /api/admin/llm-proxy/tokens/:id`) or wait for the UTC month to roll; the reset is applied lazily on their next request. |
 | Proxy call → 429 `LLM proxy token quota exhausted` | A legacy token (`budget_usd` NULL) hit its old lifetime token limit. Run the backfill in section 7b, or set a dollar limit on that user's admin card; either switches the token to the monthly budget. |
 | Admin card says "legacy token quota; set a dollar limit to switch" | Same cause: section 7b has not run for that token. |
-| Request rows show `costUsd: 0`, or spend does not move | OpenRouter omitted `usage.cost` **and** the fallback price for that tier is unparseable. `LLM_PROXY_PRICE_*` must be `"<in>,<out>"` in USD per 1M tokens; fix on Admin → Configuration. Also check the server log for `recordUsage` errors (accounting is fire-and-forget). |
+| Request rows show `costUsd: 0`, or spend does not move | OpenRouter gave no cost: the response had no `usage.cost` and the follow-up lookup of its generation record failed. The server log has `OpenRouter gave no cost for this request` with the generation id. Free models legitimately cost 0. Also check the log for `recordUsage` errors (accounting is fire-and-forget). A cancelled request appears only once its cost is found, usually within 15 seconds and at most about two minutes. |
 | Claude Code hangs or answers with an OpenAI-shaped error | `ANTHROPIC_BASE_URL` must be `…/proxy` (no `/v1`; the SDK appends `/v1/messages`) and the token goes in `ANTHROPIC_AUTH_TOKEN`, with `ANTHROPIC_API_KEY=""`. Copy the block from `/llm-proxy` rather than typing it. |
 | Import script exits 2 / push-all → 503 "not configured" | `DO_SPACES_KEY`/`DO_SPACES_SECRET` missing from the rendered env (they require a restart to take effect). |
 | Push all reports failures, users stay dirty | The Spaces key lacks write access on `jtl-student-unix-accounts`; fix in the DigitalOcean console, then call push-all again (section 7) or wait for the hourly job. |

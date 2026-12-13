@@ -27,9 +27,9 @@
  *  - While `budget_usd` is NULL (rows from before the migration, until the
  *    admin backfill) the legacy `tokens_used >= token_limit` check applies so
  *    existing tokens keep behaving.
- *  - Cost per request comes from the forwarder (OpenRouter's `usage.cost`);
- *    when absent, `TierPricing` estimates it so accounting never records
- *    zero.
+ *  - Cost per request is what OpenRouter charged, as reported by the
+ *    forwarder. There is no price table here; a cost that could not be
+ *    obtained is recorded as 0.
  *
  * Errors thrown:
  *  - ConflictError (409) — a user already has an active token at grant time.
@@ -59,10 +59,9 @@ import { randomBytes, createHash } from 'node:crypto';
 
 import { AppError, ConflictError, NotFoundError, ValidationError } from '../errors.js';
 import { createLogger } from './logger.js';
-import { getConfig } from './config.js';
+import { getConfig, type ConfigReader } from './config.js';
 import type { AuditService } from './audit.service.js';
 import { LlmProxyTokenRepository } from './repositories/llm-proxy-token.repository.js';
-import { TierPricing, type ConfigReader } from './llm-proxy-pricing.js';
 import type { LlmProxyRequest, LlmProxyToken } from '../generated/prisma/client.js';
 
 const logger = createLogger('llm-proxy-token-service');
@@ -163,8 +162,8 @@ export type EnsureActiveResult = {
 
 /**
  * What the forwarder reports after one proxied call. `costUsd` is
- * OpenRouter's figure when it supplied one; when null/undefined the cost is
- * estimated from TierPricing using `modelSent` (fallback tier MEDIUM).
+ * OpenRouter's figure; null/undefined means it could not be obtained and is
+ * recorded as 0.
  */
 export type UsageReport = {
   inputTokens: number;
@@ -193,8 +192,6 @@ export type BudgetSummary = {
 };
 
 export type LlmProxyTokenServiceOptions = {
-  /** Fallback price table; defaults to one reading the live config. */
-  pricing?: TierPricing;
   /** Clock; defaults to `() => new Date()`. Tests inject a fixed date. */
   now?: () => Date;
   /** Config lookup for LLM_PROXY_DEFAULT_BUDGET_USD; defaults to getConfig. */
@@ -253,7 +250,6 @@ function clampTokens(n: number): number {
 // ---------------------------------------------------------------------------
 
 export class LlmProxyTokenService {
-  private readonly pricing: TierPricing;
   private readonly now: () => Date;
   private readonly config: ConfigReader;
 
@@ -262,7 +258,6 @@ export class LlmProxyTokenService {
     private readonly audit: AuditService,
     opts: LlmProxyTokenServiceOptions = {},
   ) {
-    this.pricing = opts.pricing ?? new TierPricing();
     this.now = opts.now ?? (() => new Date());
     this.config = opts.config ?? getConfig;
   }
@@ -692,8 +687,8 @@ export class LlmProxyTokenService {
   /**
    * Record usage for a proxied call: bump the token's counters and dollar
    * totals and insert one LlmProxyRequest row, in one transaction. Cost is
-   * `usage.costUsd` when the forwarder supplied one, else the TierPricing
-   * estimate for the tier of `usage.modelSent`.
+   * OpenRouter's `usage.costUsd`, or 0 when it could not be obtained (the
+   * forwarder logs that case).
    *
    * Swallows and logs errors so a transient DB hiccup does not surface to
    * the student (their upstream call already succeeded by the time we get
@@ -707,7 +702,7 @@ export class LlmProxyTokenService {
     const costUsd =
       typeof reported === 'number' && Number.isFinite(reported) && reported >= 0
         ? reported
-        : this.pricing.costUsd(this.pricing.tierFor(modelSent), inputTokens, outputCount);
+        : 0;
 
     try {
       await this.prisma.$transaction(async (tx: any) => {

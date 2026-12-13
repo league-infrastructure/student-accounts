@@ -8,7 +8,6 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } 
 import request from 'supertest';
 import app, { registry } from '../../server/src/app';
 import { prisma } from '../../server/src/services/prisma';
-import { TierPricing } from '../../server/src/services/llm-proxy-pricing';
 import type { UsageReport } from '../../server/src/services/llm-proxy-forwarder.service';
 import { makeUser } from './helpers/factories';
 
@@ -420,34 +419,6 @@ describe('POST /proxy/v1/chat/completions — forwarding', () => {
     });
   });
 
-  it('falls back to TierPricing for cost_usd when the forwarder reports a null cost', async () => {
-    const { token, tokenId } = await grantTokenForStudent();
-    forwarderState.lastUsage = {
-      inputTokens: 1000,
-      outputTokens: 500,
-      costUsd: null,
-      modelSent: 'deepseek/deepseek-v3.2',
-    };
-    await request(app)
-      .post('/proxy/v1/chat/completions')
-      .set('Authorization', `Bearer ${token}`)
-      .send({ model: 'league-small', messages: [] })
-      .expect(200);
-    await new Promise((r) => setTimeout(r, 10));
-
-    // Same config path the registry's pricing uses, so the estimate matches.
-    const pricing = new TierPricing();
-    const expected = pricing.costUsd(pricing.tierFor('deepseek/deepseek-v3.2'), 1000, 500);
-    expect(expected).toBeGreaterThan(0);
-
-    const requests = await (prisma as any).llmProxyRequest.findMany({ where: { token_id: tokenId } });
-    expect(requests).toHaveLength(1);
-    expect(requests[0].cost_usd).toBeCloseTo(expected, 12);
-    expect(requests[0].model_sent).toBe('deepseek/deepseek-v3.2');
-    const row = await (prisma as any).llmProxyToken.findUnique({ where: { id: tokenId } });
-    expect(row.spent_usd).toBeCloseTo(expected, 12);
-  });
-
   it('records an upstream error as a request row with its status and zero tokens/cost', async () => {
     const { token, tokenId } = await grantTokenForStudent();
     forwarderState.onForward = (_req, res) => {
@@ -683,29 +654,6 @@ describe('POST /proxy/v1/messages — forwarding and accounting', () => {
       cost_usd: 0.0009,
       status: 200,
     });
-  });
-
-  it('a null cost is estimated from TierPricing like the OpenAI path', async () => {
-    const { token, tokenId } = await grantTokenForStudent();
-    forwarderState.lastUsage = {
-      inputTokens: 1000,
-      outputTokens: 500,
-      costUsd: null,
-      modelSent: 'deepseek/deepseek-v4-pro',
-    };
-    await request(app)
-      .post('/proxy/v1/messages')
-      .set('x-api-key', token)
-      .send({ ...anthropicBody, model: 'claude-opus-4-1' })
-      .expect(200);
-    await new Promise((r) => setTimeout(r, 10));
-
-    const pricing = new TierPricing();
-    const expected = pricing.costUsd(pricing.tierFor('deepseek/deepseek-v4-pro'), 1000, 500);
-    const requests = await (prisma as any).llmProxyRequest.findMany({ where: { token_id: tokenId } });
-    expect(requests).toHaveLength(1);
-    expect(requests[0].cost_usd).toBeCloseTo(expected, 12);
-    expect(requests[0].protocol).toBe('anthropic');
   });
 });
 

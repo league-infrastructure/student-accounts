@@ -15,7 +15,7 @@
  *  - HaikuClient             — interface for evaluating user similarity
  *  - HaikuClientImpl         — real implementation using fetch (OpenAI Chat Completions format)
  *
- * Environment variables:
+ * Config keys (environment, then Admin → Configuration, read per call):
  *  - OPENROUTER_API_KEY    — API key for OpenRouter (preferred)
  *  - LLM_PROXY_BASE_URL    — base URL for the chat completions endpoint
  *                            (default: 'https://openrouter.ai/api/v1/chat/completions')
@@ -24,16 +24,9 @@
  */
 
 import { createLogger } from '../logger.js';
+import { chatCompletionsUrl, modelForTier } from '../llm-proxy-upstream.js';
 
 const logger = createLogger('haiku-client');
-
-// ---------------------------------------------------------------------------
-// Model constant
-// ---------------------------------------------------------------------------
-
-/** The model used for merge similarity evaluation, read from env at call time. */
-const MERGE_EVAL_MODEL =
-  process.env.LLM_PROXY_MODEL_SMALL ?? 'deepseek/deepseek-v3.2';
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -257,11 +250,10 @@ export class HaikuClientImpl implements HaikuClient {
       '[haiku-client] evaluate: requesting similarity evaluation from OpenRouter.',
     );
 
-    const baseUrl =
-      process.env.LLM_PROXY_BASE_URL ?? 'https://openrouter.ai/api/v1/chat/completions';
+    const baseUrl = chatCompletionsUrl();
 
     const body = {
-      model: MERGE_EVAL_MODEL,
+      model: modelForTier('small'),
       max_tokens: 256,
       messages: [
         { role: 'system', content: this.buildSystemPrompt() },
