@@ -2,7 +2,7 @@
 id: '006'
 title: 'Student Accounts: machine API for the apps server (key lookup, active apps)
   with service-token auth'
-status: open
+status: in-progress
 use-cases:
 - SUC-005
 - SUC-006
