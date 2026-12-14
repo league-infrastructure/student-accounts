@@ -1,9 +1,8 @@
 /**
  * Integration tests for GET /api/account/llm-proxy (Sprint 013 T006).
  *
- * Verifies the enabled + disabled response shapes, role gating, and — most
- * importantly — that the endpoint never leaks the plaintext token or its
- * hash to the student.
+ * Verifies the enabled + disabled response shapes, that every role sees
+ * only their own token, and that the token hash is never returned.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import request from 'supertest';
@@ -74,32 +73,28 @@ describe('GET /api/account/llm-proxy — auth', () => {
     expect(res.status).toBe(401);
   });
 
-  it('403 for a staff user', async () => {
+  it.each([
+    ['staff', 'staff-llm-proxy@example.com'],
+    ['ADMIN', 'admin2-llm-proxy@example.com'],
+  ])('a %s user sees their own token, not anyone else\'s', async (role, email) => {
     const agent = request.agent(app);
     await agent
       .post('/api/auth/test-login')
-      .send({
-        email: 'staff-llm-proxy@example.com',
-        displayName: 'Staff',
-        role: 'staff',
-      })
+      .send({ email, displayName: role, role })
       .expect(200);
-    const res = await agent.get('/api/account/llm-proxy');
-    expect(res.status).toBe(403);
-  });
+    const user = await prisma.user.findFirst({ where: { primary_email: email } });
+    const params = { expiresAt: new Date(Date.now() + 30 * 24 * 3600 * 1000) };
+    await registry.llmProxyTokens.grant(studentId, params, user!.id);
 
-  it('403 for an admin user', async () => {
-    const agent = request.agent(app);
-    await agent
-      .post('/api/auth/test-login')
-      .send({
-        email: 'admin2-llm-proxy@example.com',
-        displayName: 'Admin2',
-        role: 'ADMIN',
-      })
-      .expect(200);
-    const res = await agent.get('/api/account/llm-proxy');
-    expect(res.status).toBe(403);
+    const before = await agent.get('/api/account/llm-proxy');
+    expect(before.status).toBe(200);
+    expect(before.body.enabled).toBe(false);
+    expect(before.body).not.toHaveProperty('token');
+
+    const { token } = await registry.llmProxyTokens.grant(user!.id, params, user!.id);
+    const after = await agent.get('/api/account/llm-proxy');
+    expect(after.status).toBe(200);
+    expect(after.body).toMatchObject({ enabled: true, token });
   });
 });
 

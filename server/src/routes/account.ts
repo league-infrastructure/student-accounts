@@ -7,8 +7,8 @@
  * (cohort, workspaceTempPassword, llmProxyEnabled) return null/false/empty
  * naturally when no corresponding DB records exist.
  *
- * GET /account/llm-proxy retains requireRole('student') — the LLM proxy
- * feature is student-only.
+ * GET /account/llm-proxy is open to every role too: staff and admins get
+ * proxy tokens as well, and it only ever returns the caller's own.
  *
  * GET /account/laptop (sprint 002 "laptop accounts" T006) returns the user's
  * laptop-login state; the same object rides along on GET /account as
@@ -21,7 +21,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { prisma } from '../services/prisma.js';
 import { requireAuth } from '../middleware/requireAuth.js';
-import { requireRole } from '../middleware/requireRole.js';
 import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from '../errors.js';
 import { adminBus } from '../services/change-bus.js';
 import { accountEventsRouter } from './account-events.js';
@@ -424,18 +423,17 @@ accountRouter.get(
 );
 
 // ---------------------------------------------------------------------------
-// GET /api/account/llm-proxy — student self-service view of LLM proxy access
+// GET /api/account/llm-proxy — self-service view of the caller's LLM proxy access
 // ---------------------------------------------------------------------------
 //
 // Sprint 013 T006.
 //
-// Returns the student's current LLM-proxy status. Never returns plaintext.
+// Returns the signed-in user's own LLM-proxy status, including their token.
 // The endpoint URL is derived from the request so dev and prod surfaces
-// match the origin the student actually signed in at.
+// match the origin the user actually signed in at.
 accountRouter.get(
   '/account/llm-proxy',
   requireAuth,
-  requireRole('student'),
   async (req: Request, res: Response) => {
     const userId: number = (req.session as any).userId;
 

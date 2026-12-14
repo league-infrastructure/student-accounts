@@ -172,10 +172,11 @@ describe('LlmProxy page — other states', () => {
     expect(screen.getByText(/loading/i)).toBeInTheDocument();
   });
 
-  it('hides the body but keeps the title on fetch error', async () => {
+  it('shows an error message and keeps the title on fetch error', async () => {
     (globalThis as any).fetch = makeFetch({ shouldError: true });
     const { container } = renderPage();
-    await waitFor(() => expect(screen.queryByTestId('account-llm-proxy-card')).toBeNull());
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not load/i);
+    expect(screen.queryByTestId('account-llm-proxy-card')).toBeNull();
     expect(container.querySelector('h1')).toBeInTheDocument();
   });
 

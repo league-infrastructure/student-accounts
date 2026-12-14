@@ -51,8 +51,15 @@ export default function LlmProxy() {
   );
 
   function renderBody() {
-    // Hide gracefully on fetch error (same as the Account card).
-    if (err) return null;
+    if (err) {
+      return (
+        <section style={styles.card}>
+          <p style={styles.muted} role="alert">
+            Could not load your LLM proxy details. Reload the page to try again.
+          </p>
+        </section>
+      );
+    }
 
     if (!status) {
       return (
